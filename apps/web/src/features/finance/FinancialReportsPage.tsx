@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Download, Printer, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ChartNoAxesCombined, Download, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react';
 import {
   financialReportKinds,
   financialReportLabels,
@@ -67,6 +68,17 @@ export function FinancialReportsPage() {
 
   return (
     <div className="inventory-workspace financial-report">
+      <nav className="mm-report-switcher" aria-label="Reports hub">
+        <Link to="/reports" className="mm-report-tab">
+          <ChartNoAxesCombined size={16} />
+          <span>6-Pillar Money Breakdown</span>
+        </Link>
+        <Link to="/reports/financial" className="mm-report-tab active">
+          <FileSpreadsheet size={16} />
+          <span>Full Accounting &amp; CSV Export</span>
+        </Link>
+      </nav>
+
       <PageHeading
         eyebrow="Finance"
         title="Financial reports"

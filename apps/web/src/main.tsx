@@ -13,16 +13,20 @@ void initializeRuntime()
         <App runtime={runtime} />
       </StrictMode>,
     );
-    // Native assets are already bundled. Only cache the browser's PUBLIC shell, never API data.
+    // Native Android already bundles its own assets; web browsers cache the PUBLIC shell via sw.js
+    // with updateViaCache: 'none' so every reload checks for a fresher build immediately.
     if (
       import.meta.env.PROD &&
       !runtime.native &&
       'serviceWorker' in navigator &&
       window.isSecureContext
     )
-      void navigator.serviceWorker.register('./sw.js').catch(() => {
-        /* Offline browser shell is optional; native startup does not depend on it. */
-      });
+      void navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((registration) => registration.update().catch(() => undefined))
+        .catch(() => {
+          /* Offline browser shell is optional; native startup does not depend on it. */
+        });
   })
   .catch((error: unknown) => {
     const failure = describeStartupFailure(error);

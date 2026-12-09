@@ -234,6 +234,13 @@ async function main() {
   copyDir(join(root, 'apps', 'web', 'dist'), join(resources, 'server', 'apps', 'web', 'dist'));
   // The shell resolves the server bundle and the built web application relative to itself, so the
   // packaged paths are explicit rather than depending on a working directory.
+  let commitSha;
+  try {
+    commitSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  } catch {
+    commitSha = process.env.GITHUB_SHA || 'unknown';
+  }
+  const builtAt = new Date().toISOString();
   writeFileSync(
     join(resources, 'app', 'package.json'),
     JSON.stringify(
@@ -249,6 +256,10 @@ async function main() {
       null,
       2,
     ),
+  );
+  writeFileSync(
+    join(resources, 'app', 'build-info.json'),
+    JSON.stringify({ version: pkg.version, commit: commitSha, builtAt }, null, 2),
   );
   copyModules(join(resources, 'server', 'node_modules'));
   verifyNoSecrets(resources);
@@ -268,9 +279,10 @@ async function main() {
   const manifest = {
     name: 'MediMart',
     version: pkg.version,
+    commit: commitSha,
     platform: 'win32-x64',
     electron: ELECTRON_VERSION,
-    builtAt: new Date().toISOString(),
+    builtAt,
     builtOn: isWindows ? 'win32' : process.platform,
     verified: isWindows,
     nativeAddons: 'better-sqlite3 + argon2 (win32-x64 N-API prebuilds, staged and checked)',

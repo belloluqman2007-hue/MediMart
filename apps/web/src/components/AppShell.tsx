@@ -209,7 +209,10 @@ export function AppShell() {
         </Link>
         <nav className="sidebar-nav">
           {navigationGroups.map((group) => (
-            <div className="nav-group" key={group}>
+            <div
+              className={`nav-group nav-group-${group.toLowerCase().replace(/[^a-z0-9]/g, '-')}`}
+              key={group}
+            >
               <div className="nav-group-label">{group}</div>
               {navigation
                 .filter((item) => item.group === group)
@@ -225,7 +228,9 @@ export function AppShell() {
                       }
                       onClick={() => setMenuOpen(false)}
                     >
-                      <item.icon size={18} strokeWidth={1.7} />
+                      <span className="nav-item-icon">
+                        <item.icon size={18} strokeWidth={1.8} />
+                      </span>
                       <span>{item.label}</span>
                       {locked ? (
                         <LockKeyhole className="nav-end" size={12} />
@@ -258,7 +263,7 @@ export function AppShell() {
             <ArrowRight size={14} />
           </button>
           <div className="sidebar-version">
-            LOCAL FIRST. ALWAYS.<span>v0.1.0</span>
+            LOCAL FIRST. ALWAYS.<span>v0.8.0</span>
           </div>
         </div>
       </aside>
@@ -340,6 +345,25 @@ export function AppShell() {
           <Outlet />
           <FoundationNote />
         </main>
+        <nav className="mm-mobile-dock" aria-label="Mobile quick dock">
+          {[
+            navigation[0]!, // Dashboard
+            navigation[1]!, // POS
+            navigation[2]!, // Pharmacy
+            navigation[9]!, // Consultations
+            navigation[16]!, // Reports
+          ].map((item) => (
+            <NavLink
+              key={item.path}
+              to={item.path}
+              end={item.path === '/'}
+              className={({ isActive }) => `mm-dock-link ${isActive ? 'active' : ''}`}
+            >
+              <item.icon size={19} strokeWidth={1.9} />
+              <span>{item.path === '/pos' ? 'POS' : item.label}</span>
+            </NavLink>
+          ))}
+        </nav>
       </div>
       <Modal open={searchOpen} onClose={() => setSearchOpen(false)} title="Find your workspace">
         <div className="search-field">
@@ -498,9 +522,9 @@ export function AppShell() {
             <ShieldCheck size={20} />
             <p>
               {runtime.native
-                ? 'This app opens from bundled assets and initializes its own SQLite database.'
-                : 'This browser uses your local central server. No public website or paid cloud service is required.'}{' '}
-              Full offline sign-in and synchronization are not implemented in this phase.
+                ? 'This app opens from bundled assets, initializes its own SQLCipher database, and synchronizes offline records when connected.'
+                : 'This workspace uses your local central server. No public website or paid cloud service is required.'}{' '}
+              Verified backups and offline device sync are managed under Backup and Sync.
             </p>
           </div>
           <Button

@@ -138,7 +138,7 @@ export function FoundationNote() {
     <div className="foundation-note">
       <Activity size={14} />
       <span>Thoughtfully built. Locally connected.</span>
-      <span className="note-version">MediMart v0.1.0</span>
+      <span className="note-version">MediMart v0.8.0</span>
     </div>
   );
 }

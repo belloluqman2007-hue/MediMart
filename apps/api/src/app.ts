@@ -385,9 +385,26 @@ export function createApp(
     app.use('/assets', (_req, res) => {
       res.status(404).end();
     });
-    app.use(express.static(webRoot, { index: false, maxAge: 0, etag: true }));
+    app.use(
+      express.static(webRoot, {
+        index: false,
+        maxAge: 0,
+        etag: true,
+        setHeaders: (res, filePath) => {
+          if (
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('index.html') ||
+            filePath.endsWith('manifest.webmanifest')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get('/{*path}', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(resolve(webRoot, 'index.html'));
     });
   }
