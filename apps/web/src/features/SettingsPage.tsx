@@ -557,7 +557,7 @@ function ConnectionSettings() {
           </div>
           <div>
             <span>Synchronization</span>
-            <strong>Not implemented yet</strong>
+            <strong>Offline outbox &amp; verified sync</strong>
           </div>
         </div>
         <div className="info-box">
@@ -566,8 +566,7 @@ function ConnectionSettings() {
             {runtime.native
               ? 'Application assets and database migrations are bundled in this installation. A failed database initialization blocks startup rather than falling back to unsafe storage.'
               : 'Your computer hosts the authoritative database. Each Android installation initializes a separate SQLite database.'}{' '}
-            Queue, receipt, and conflict records are prepared; no business records are synchronized
-            yet.
+            Paired devices capture offline records safely and synchronize with the central server.
           </p>
         </div>
       </section>
@@ -703,16 +702,24 @@ function TeamSettings() {
         </div>
         <div>
           <h2>Create a staff account</h2>
-          <p>Give each person a role that fits their work.</p>
+          <p>
+            Quick onboarding here — or open the Staff workspace for roles, sessions &amp; status.
+          </p>
         </div>
-        <Badge>FOUNDATION</Badge>
+        <Link className="button button-secondary" to="/staff">
+          Open Staff module
+          <ArrowRight size={15} />
+        </Link>
       </div>
       <div className="info-box">
         <ShieldCheck size={20} />
         <p>
-          This is initial account registration, not the full Staff module. Permissions are enforced
-          by the API. Only an owner can create administrators; the owner role cannot be assigned
-          here.
+          Permissions are enforced by the API on every request. Only an owner can create
+          administrators; role updates, account disabling, and password resets live in the{' '}
+          <Link to="/staff" className="table-link">
+            Staff workspace
+          </Link>
+          .
         </p>
       </div>
       <FormError message={error} />
@@ -771,7 +778,7 @@ function TeamSettings() {
           <small>Share privately with this staff member. Never reuse a shared team password.</small>
         </label>
         <div className="settings-form-footer">
-          <span>Full staff management is a later-phase module.</span>
+          <span>Manage existing accounts, roles, and sessions in the Staff module.</span>
           <Button type="submit" busy={busy}>
             <UserPlus size={16} />
             Create staff account

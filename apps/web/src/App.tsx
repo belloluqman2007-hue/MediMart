@@ -9,7 +9,6 @@ import { AppShell } from './components/AppShell';
 import { Brand, Button } from './components/ui';
 import { Dashboard } from './features/Dashboard';
 import { AuthPage } from './features/AuthPage';
-import { PlaceholderPage } from './features/PlaceholderPage';
 import { PharmacyPage } from './features/pharmacy/PharmacyPage';
 import { MiniMartPage } from './features/pharmacy/MiniMartPage';
 import { StaffPage } from './features/administration/StaffPage';
@@ -51,7 +50,6 @@ import { SupplierBalancesPage } from './features/finance/SupplierBalancesPage';
 import { ExpensesPage } from './features/finance/ExpensesPage';
 import { CashRegisterPage } from './features/finance/CashRegisterPage';
 import { FinancialReportsPage } from './features/finance/FinancialReportsPage';
-import { navigation } from './lib/navigation';
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -217,42 +215,6 @@ export function App({ runtime }: { runtime: Runtime }) {
               ].map((path) => (
                 <Route key={path} path={path} element={<HealthcarePage key={path} />} />
               ))}
-              {navigation
-                .filter(
-                  (item) =>
-                    ![
-                      '/',
-                      '/settings',
-                      '/backup-sync',
-                      '/inventory',
-                      '/suppliers',
-                      '/pos',
-                      '/customers',
-                      '/debts',
-                      '/reports',
-                      '/purchases',
-                      '/expenses',
-                      '/cash-register',
-                      '/patients',
-                      '/consultations',
-                      '/prescriptions',
-                      '/dispensing',
-                      '/patient-reports',
-                      '/backup-sync',
-                      '/pharmacy',
-                      '/mini-mart',
-                      '/staff',
-                      '/permissions',
-                      '/audit-logs',
-                    ].includes(item.path),
-                )
-                .map((item) => (
-                  <Route
-                    key={item.path}
-                    path={item.path}
-                    element={<PlaceholderPage item={item} />}
-                  />
-                ))}
               <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>

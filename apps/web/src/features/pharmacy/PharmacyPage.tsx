@@ -278,8 +278,8 @@ export function PharmacyPage() {
           <section className="card">
             <div className="card-heading">
               <div>
-                <h2>Today</h2>
-                <p>Pharmacy takings and prescriptions.</p>
+                <h2>Today in Naira (₦)</h2>
+                <p>Sales revenue, cash collected, profit and cost stock kept separate.</p>
               </div>
             </div>
             <dl className="mini-stats">
@@ -288,12 +288,16 @@ export function PharmacyPage() {
                 <dd>{sales ? formatMoney(sales.todayFinancials.salesRevenueKobo) : '—'}</dd>
               </div>
               <div>
-                <dt>Transactions</dt>
-                <dd>{sales ? sales.todayTransactionsCount : '—'}</dd>
+                <dt>Cash collected</dt>
+                <dd className="mm-money-emerald">
+                  {sales ? formatMoney(sales.todayFinancials.cashActuallyReceivedKobo) : '—'}
+                </dd>
               </div>
               <div>
                 <dt>Gross profit</dt>
-                <dd>{sales ? formatMoney(sales.todayFinancials.grossProfitKobo) : '—'}</dd>
+                <dd className="mm-money-violet">
+                  {sales ? formatMoney(sales.todayFinancials.grossProfitKobo) : '—'}
+                </dd>
               </div>
               <div>
                 <dt>Stock value (cost)</dt>

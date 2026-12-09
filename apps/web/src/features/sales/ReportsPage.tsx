@@ -1,7 +1,24 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
-import { hasPermission, productTypeLabels, type SalesReport } from '@medimart/shared';
+import {
+  ArrowRight,
+  ChartNoAxesCombined,
+  Coins,
+  FileSpreadsheet,
+  HandCoins,
+  Layers3,
+  Receipt,
+  RefreshCw,
+  ShoppingBag,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
+import {
+  hasPermission,
+  productTypeLabels,
+  type FinancialDashboardSummary,
+  type SalesReport,
+} from '@medimart/shared';
 import { useApp } from '../../lib/context';
 import { Badge, Button, PageHeading } from '../../components/ui';
 import { buildQuery, formatDate, formatMoney, useAsync } from '../inventory/lib';
@@ -33,6 +50,21 @@ export function ReportsPage() {
     [allowed, from, to],
   );
 
+  const financeSummary = useAsync(
+    () =>
+      allowed
+        ? api
+            .request<FinancialDashboardSummary>(
+              `/api/finance/dashboard${buildQuery({
+                from: from || undefined,
+                to: to || undefined,
+              })}`,
+            )
+            .catch(() => null)
+        : Promise.resolve(null),
+    [allowed, from, to],
+  );
+
   if (!allowed) {
     return (
       <SalesAccessGate
@@ -46,19 +78,38 @@ export function ReportsPage() {
 
   const data = report.data;
   const f = data?.financials;
+  const fin = financeSummary.data;
 
   return (
     <div className="inventory-workspace">
+      <nav className="mm-report-switcher" aria-label="Reports hub">
+        <Link to="/reports" className="mm-report-tab active">
+          <ChartNoAxesCombined size={16} />
+          <span>6-Pillar Money Breakdown</span>
+        </Link>
+        <Link to="/reports/financial" className="mm-report-tab">
+          <FileSpreadsheet size={16} />
+          <span>Full Accounting &amp; CSV Export</span>
+        </Link>
+      </nav>
+
       <PageHeading
         eyebrow="Finance"
         title="Sales &amp; financial reports"
-        description="Sales revenue, cash actually received, unpaid credit, cost of goods sold, gross profit, and expenses are kept strictly separate."
+        description="All Naira (₦) figures come from integer-kobo ledgers — revenue, cash received, unpaid credit, COGS, gross profit and operating expenses are never mixed."
         action={
           <div className="row-actions">
             <Link className="button button-primary" to="/reports/financial">
-              Financial reports
+              <FileSpreadsheet size={15} /> Accounting &amp; CSV
             </Link>
-            <Button variant="secondary" onClick={report.reload} busy={report.loading}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                report.reload();
+                financeSummary.reload();
+              }}
+              busy={report.loading}
+            >
               <RefreshCw size={15} /> Refresh
             </Button>
           </div>
@@ -132,14 +183,19 @@ export function ReportsPage() {
         <ErrorBlock message={report.error} onRetry={report.reload} />
       ) : data && f ? (
         <>
-          {/* 6-concept strict financial separation */}
+          {/* 6-concept strict financial separation with distinct color accents */}
           <section
             className="financial-separation-grid"
             aria-label="Separated financial statements"
           >
-            <article className="card financial-pillar">
-              <span className="eyebrow">1 · Sales Revenue</span>
-              <h3>{formatMoney(f.salesRevenueKobo)}</h3>
+            <article className="card financial-pillar pillar-coral">
+              <div className="pillar-header-row">
+                <span className="pillar-icon tone-coral">
+                  <ShoppingBag size={17} />
+                </span>
+                <span className="eyebrow">1 · Sales Revenue</span>
+              </div>
+              <h3 className="mm-money-hero">{formatMoney(f.salesRevenueKobo)}</h3>
               <p>
                 Net completed sales (includes paid and credit sales; never presented as profit).
               </p>
@@ -163,9 +219,16 @@ export function ReportsPage() {
               </dl>
             </article>
 
-            <article className="card financial-pillar">
-              <span className="eyebrow">2 · Money Actually Received</span>
-              <h3>{formatMoney(f.cashActuallyReceivedKobo)}</h3>
+            <article className="card financial-pillar pillar-teal">
+              <div className="pillar-header-row">
+                <span className="pillar-icon tone-teal">
+                  <Wallet size={17} />
+                </span>
+                <span className="eyebrow">2 · Money Actually Received</span>
+              </div>
+              <h3 className="mm-money-hero mm-money-emerald">
+                {formatMoney(f.cashActuallyReceivedKobo)}
+              </h3>
               <p>
                 Actual payments collected (checkout + debt repayments − cash refunds). Excludes
                 unpaid credit.
@@ -190,9 +253,14 @@ export function ReportsPage() {
               </dl>
             </article>
 
-            <article className="card financial-pillar">
-              <span className="eyebrow">3 · Outstanding Credit &amp; Debts</span>
-              <h3>{formatMoney(f.outstandingCreditKobo)}</h3>
+            <article className="card financial-pillar pillar-amber">
+              <div className="pillar-header-row">
+                <span className="pillar-icon tone-amber">
+                  <HandCoins size={17} />
+                </span>
+                <span className="eyebrow">3 · Outstanding Credit &amp; Debts</span>
+              </div>
+              <h3 className="mm-money-hero">{formatMoney(f.outstandingCreditKobo)}</h3>
               <p>Live unpaid customer balances. Never counted as cash received until repaid.</p>
               <dl className="mini-breakdown">
                 <div>
@@ -210,9 +278,14 @@ export function ReportsPage() {
               </dl>
             </article>
 
-            <article className="card financial-pillar">
-              <span className="eyebrow">4 · Cost of Goods Sold (COGS)</span>
-              <h3>{formatMoney(f.costOfGoodsSoldKobo)}</h3>
+            <article className="card financial-pillar pillar-ocean">
+              <div className="pillar-header-row">
+                <span className="pillar-icon tone-ocean">
+                  <Layers3 size={17} />
+                </span>
+                <span className="eyebrow">4 · Cost of Goods Sold (COGS)</span>
+              </div>
+              <h3 className="mm-money-hero">{formatMoney(f.costOfGoodsSoldKobo)}</h3>
               <p>Batch-level unit cost of items sold, net of restocked voids and returns.</p>
               <dl className="mini-breakdown">
                 <div>
@@ -230,9 +303,14 @@ export function ReportsPage() {
               </dl>
             </article>
 
-            <article className="card financial-pillar">
-              <span className="eyebrow">5 · Gross Profit</span>
-              <h3>{formatMoney(f.grossProfitKobo)}</h3>
+            <article className="card financial-pillar pillar-violet">
+              <div className="pillar-header-row">
+                <span className="pillar-icon tone-violet">
+                  <TrendingUp size={17} />
+                </span>
+                <span className="eyebrow">5 · Gross Profit</span>
+              </div>
+              <h3 className="mm-money-hero mm-money-violet">{formatMoney(f.grossProfitKobo)}</h3>
               <p>Net sales revenue minus cost of goods sold (before operating expenses).</p>
               <dl className="mini-breakdown">
                 <div>
@@ -246,17 +324,38 @@ export function ReportsPage() {
               </dl>
             </article>
 
-            <article className="card financial-pillar">
-              <span className="eyebrow">6 · Operating Expenses</span>
-              <h3>Not yet tracked</h3>
+            <article className="card financial-pillar pillar-rose">
+              <div className="pillar-header-row">
+                <span className="pillar-icon tone-coral">
+                  <Receipt size={17} />
+                </span>
+                <span className="eyebrow">6 · Operating Expenses</span>
+              </div>
+              <h3 className="mm-money-hero mm-money-coral">
+                {fin ? formatMoney(fin.expenses.netKobo) : '₦0.00'}
+              </h3>
               <p>
-                Expenses are intentionally kept separate from gross profit and will be recorded in
-                the dedicated Expenses module (Phase 4).
+                Verified operating spending from your Expenses ledger — kept separate from COGS so
+                true operating profit stays clear.
               </p>
               <dl className="mini-breakdown">
                 <div>
-                  <dt>Module status</dt>
-                  <dd>Phase 4 · Separate ledger</dd>
+                  <dt>Operating profit (after expenses)</dt>
+                  <dd>
+                    <strong>
+                      {fin
+                        ? formatMoney(fin.profitability.operatingProfitKobo)
+                        : formatMoney(f.grossProfitKobo)}
+                    </strong>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Expenses ledger</dt>
+                  <dd>
+                    <Link className="text-link" to="/expenses">
+                      Open expenses <ArrowRight size={13} />
+                    </Link>
+                  </dd>
                 </div>
               </dl>
             </article>
@@ -271,6 +370,9 @@ export function ReportsPage() {
                   {formatDate(data.from)} to {formatDate(data.to)}
                 </p>
               </div>
+              <span className="mm-pill-badge mm-pill-emerald">
+                <Coins size={13} /> Integer-kobo accurate
+              </span>
             </div>
             <div className="table-scroll">
               <table className="data-table">
@@ -293,10 +395,12 @@ export function ReportsPage() {
                       <td className="num">
                         <strong>{formatMoney(point.netSalesRevenueKobo)}</strong>
                       </td>
-                      <td className="num">{formatMoney(point.moneyReceivedKobo)}</td>
+                      <td className="num mm-money-emerald">
+                        {formatMoney(point.moneyReceivedKobo)}
+                      </td>
                       <td className="num">{formatMoney(point.creditSalesKobo)}</td>
                       <td className="num">{formatMoney(point.cogsKobo)}</td>
-                      <td className="num">{formatMoney(point.grossProfitKobo)}</td>
+                      <td className="num mm-money-violet">{formatMoney(point.grossProfitKobo)}</td>
                     </tr>
                   ))}
                 </tbody>

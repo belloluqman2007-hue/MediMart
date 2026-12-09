@@ -25,7 +25,7 @@ import {
 } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, session, shell } from 'electron';
 
 const isWindows = process.platform === 'win32';
 const userData = app.getPath('userData');
@@ -41,10 +41,29 @@ const portablePath = join(userData, 'restore.pending');
  * Loopback for the window. The server *listens* on 0.0.0.0 so a phone on the same Wi-Fi can reach
  * it; the window itself only ever talks to 127.0.0.1.
  */
-const PORT = Number(process.env.MEDIMART_DESKTOP_PORT ?? 4780);
+function readEnvValue(key) {
+  try {
+    const line = readFileSync(envFile, 'utf8')
+      .split('\n')
+      .find((entry) => entry.startsWith(`${key}=`));
+    return line ? line.slice(key.length + 1).trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+const PORT = Number(process.env.MEDIMART_DESKTOP_PORT || readEnvValue('API_PORT') || 4780);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 /** Capacitor `androidScheme: 'https'` makes the phone's WebView origin "https://localhost". */
 const ANDROID_ORIGIN = 'https://localhost';
+
+function readBuildInfo() {
+  try {
+    return JSON.parse(readFileSync(join(app.getAppPath(), 'build-info.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
 
 let mainWindow = null;
 let apiProcess = null;
@@ -98,23 +117,12 @@ function bootstrapToken() {
       `BOOTSTRAP_TOKEN=${token}`,
       'NODE_ENV=production',
       'COOKIE_SECURE=false',
-      `API_HOST=127.0.0.1`,
+      `API_PORT=${PORT}`,
       '',
     ].join('\n'),
     { mode: 0o600 },
   );
   return token;
-}
-
-function readEnvValue(key) {
-  try {
-    const line = readFileSync(envFile, 'utf8')
-      .split('\n')
-      .find((entry) => entry.startsWith(`${key}=`));
-    return line ? line.slice(key.length + 1).trim() : '';
-  } catch {
-    return '';
-  }
 }
 
 /**
@@ -355,13 +363,16 @@ function buildMenu() {
         { type: 'separator' },
         {
           label: 'About',
-          click: () =>
+          click: () => {
+            const info = readBuildInfo();
+            const commitLine = info?.commit ? `\nCommit: ${info.commit.slice(0, 12)}` : '';
             void dialog.showMessageBox({
               type: 'info',
               title: 'MediMart',
               message: `MediMart ${app.getVersion()}`,
-              detail: `Database: ${resolvePorts().databasePath}\nBackups: ${backupDir}`,
-            }),
+              detail: `Database: ${resolvePorts().databasePath}\nBackups: ${backupDir}${commitLine}`,
+            });
+          },
         },
       ],
     },
@@ -477,7 +488,13 @@ async function runDiagnostics(target) {
       const asset = await fetch(`${ORIGIN}/assets/${assetPath}`, {
         signal: AbortSignal.timeout(10_000),
       });
-      check('bundled script loads', asset.ok && (await asset.text()).length > 1000, assetPath);
+      const scriptText = await asset.text();
+      check('bundled script loads', asset.ok && scriptText.length > 1000, assetPath);
+      check(
+        'bundled interface includes active business modules',
+        !/business features will be introduced in a later phase/i.test(scriptText),
+        'no stale Phase 1 placeholder routes',
+      );
     }
     // The native modules the packaged server depends on must load inside the Electron runtime.
     const sqlite = await fetch(`${ORIGIN}/api/health`).then((response) => response.ok);
@@ -526,6 +543,18 @@ async function main() {
     });
     app.quit();
     return;
+  }
+  // Always clear stale Chromium HTTP cache and loopback Service Workers from %APPDATA%\MediMart
+  // before opening the window so replacing the portable folder immediately loads the new UI.
+  await app.whenReady();
+  try {
+    await session.defaultSession.clearCache();
+    await session.defaultSession.clearStorageData({
+      origin: ORIGIN,
+      storages: ['serviceworkers', 'cachestorage'],
+    });
+  } catch {
+    // Non-fatal: continue opening the window even if no prior storage existed.
   }
   createWindow();
   app.on('before-quit', () => {

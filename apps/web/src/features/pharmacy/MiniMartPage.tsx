@@ -206,7 +206,7 @@ export function MiniMartPage() {
             </Link>
           )}
           {hasPermission(user?.permissions ?? [], 'purchases.receive') && (
-            <Link to="/inventory/purchases/receipts">
+            <Link to="/purchases/receipts">
               <Package size={17} /> Receive goods
             </Link>
           )}

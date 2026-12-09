@@ -1,22 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
   CheckCircle2,
   Clock,
+  HeartPulse,
   Layers3,
+  LockKeyhole,
+  LogIn,
   Package,
   Pill,
   Plus,
   Receipt,
+  ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Sparkles,
+  Store,
   TrendingUp,
+  UserPlus,
   Users,
   Wallet,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import {
   hasPermission,
@@ -28,10 +38,10 @@ import { useApp } from '../lib/context';
 import { PageHeading } from '../components/ui';
 import { formatMoney, formatDateTime } from './inventory/lib';
 
-type Loaded<T> = { userId: string; data: T | null } | null;
+type Loaded<T> = { userId: string; data: T | null; ready: boolean } | null;
 
 export function Dashboard() {
-  const { user, api } = useApp();
+  const { user, api, bootstrap, connection, runtime } = useApp();
   const userId = user?.id;
   const canSeeInventory = Boolean(user && hasPermission(user.permissions, 'inventory.view'));
   const canSeeSales = Boolean(user && hasPermission(user.permissions, 'sales.view'));
@@ -42,18 +52,22 @@ export function Dashboard() {
   const [finance, setFinance] = useState<Loaded<FinancialDashboardSummary>>(null);
 
   // Only the signed-in user may see the figures they fetched; a previous user's data is discarded.
+  const inventoryReady =
+    !canSeeInventory || Boolean(inventory && inventory.userId === userId && inventory.ready);
+  const salesReady = !canSeeSales || Boolean(sales && sales.userId === userId && sales.ready);
   const inventoryData =
     canSeeInventory && inventory && inventory.userId === userId ? inventory.data : null;
   const salesData = canSeeSales && sales && sales.userId === userId ? sales.data : null;
   const financeData = canSeeFinance && finance && finance.userId === userId ? finance.data : null;
+  const isFetching = Boolean(userId) && (!salesReady || !inventoryReady);
 
   useEffect(() => {
     if (!canSeeInventory || !userId) return;
     let active = true;
     void api
       .request<InventoryDashboard>('/api/inventory/dashboard')
-      .then((data) => active && setInventory({ userId, data }))
-      .catch(() => active && setInventory({ userId, data: null }));
+      .then((data) => active && setInventory({ userId, data, ready: true }))
+      .catch(() => active && setInventory({ userId, data: null, ready: true }));
     return () => {
       active = false;
     };
@@ -64,8 +78,8 @@ export function Dashboard() {
     let active = true;
     void api
       .request<SalesDashboardSummary>('/api/sales/summary')
-      .then((data) => active && setSales({ userId, data }))
-      .catch(() => active && setSales({ userId, data: null }));
+      .then((data) => active && setSales({ userId, data, ready: true }))
+      .catch(() => active && setSales({ userId, data: null, ready: true }));
     return () => {
       active = false;
     };
@@ -79,8 +93,8 @@ export function Dashboard() {
     const to = now.toISOString().slice(0, 10);
     void api
       .request<FinancialDashboardSummary>(`/api/finance/dashboard?from=${from}&to=${to}`)
-      .then((data) => active && setFinance({ userId, data }))
-      .catch(() => active && setFinance({ userId, data: null }));
+      .then((data) => active && setFinance({ userId, data, ready: true }))
+      .catch(() => active && setFinance({ userId, data: null, ready: true }));
     return () => {
       active = false;
     };
@@ -146,29 +160,161 @@ export function Dashboard() {
 
   const trend = salesData?.trends ?? [];
   const trendMax = Math.max(1, ...trend.map((point) => point.netSalesRevenueKobo));
+  const online = connection === 'online';
 
   return (
-    <>
+    <div className="mm-dashboard-stage">
       <PageHeading
         title={`${greeting}${user ? `, ${user.fullName.split(' ')[0]}` : ''}`}
-        description={`${date} · Everything below is read live from your own records.`}
+        description={`${date} · Live Naira (₦) ledger — sales, cash received, credit, COGS & stock separated cleanly.`}
         action={
           <div className="heading-buttons">
-            {user && hasPermission(user.permissions, 'pos.access') && (
-              <Link className="button button-primary" to="/pos">
-                <ShoppingBag size={16} /> Open POS
+            {user ? (
+              <>
+                {hasPermission(user.permissions, 'pos.access') && (
+                  <Link className="button button-primary mm-pulse-cta" to="/pos">
+                    <ShoppingBag size={16} /> Open POS
+                  </Link>
+                )}
+                {hasPermission(user.permissions, 'products.create') && (
+                  <Link className="button button-secondary" to="/inventory/products/new">
+                    <Plus size={16} /> Add product
+                  </Link>
+                )}
+              </>
+            ) : bootstrap?.required && !runtime.native ? (
+              <Link className="button button-primary mm-pulse-cta" to="/register">
+                <UserPlus size={16} /> Create owner account
               </Link>
-            )}
-            {user && hasPermission(user.permissions, 'products.create') && (
-              <Link className="button button-secondary" to="/inventory/products/new">
-                <Plus size={16} /> Add product
+            ) : (
+              <Link className="button button-primary mm-pulse-cta" to="/login">
+                <LogIn size={16} /> Sign in
               </Link>
             )}
           </div>
         }
       />
 
-      {!salesData && !inventoryData && (
+      {/* Vibrant Hero Command Center — never blank, adapts to signed-in vs signed-out */}
+      <section className="mm-hero-banner" aria-label="Workspace overview">
+        <div className="mm-hero-orb mm-hero-orb-1" aria-hidden="true" />
+        <div className="mm-hero-orb mm-hero-orb-2" aria-hidden="true" />
+        <div className="mm-hero-orb mm-hero-orb-3" aria-hidden="true" />
+        <div className="mm-hero-content">
+          <div className="mm-hero-badges">
+            <span className="mm-pill-badge mm-pill-coral">
+              <Sparkles size={13} /> LIVE COMMAND CENTER
+            </span>
+            <span className={`mm-pill-badge ${online ? 'mm-pill-emerald' : 'mm-pill-amber'}`}>
+              {online ? <Wifi size={13} /> : <WifiOff size={13} />}
+              {online
+                ? 'Central SQLite Online'
+                : connection === 'unconfigured'
+                  ? 'Pair Device in Settings'
+                  : 'Offline Mode'}
+            </span>
+          </div>
+          <h2>
+            {user
+              ? 'Pharmacy, Mini-Mart & Clinical Care — firing in real time.'
+              : bootstrap?.required && !runtime.native
+                ? 'Welcome to MediMart — claim your shop workspace.'
+                : 'Sign in to unlock live sales, stock & clinical operations.'}
+          </h2>
+          <p>
+            {user
+              ? 'Every figure below is computed in integer kobo directly from your local ledger — zero guesswork, zero mixed cash & credit.'
+              : runtime.native
+                ? 'Connect this Android phone to your shop computer in Settings, approve the pairing code, and sign in with your staff account.'
+                : 'Protected figures stay locked until you sign in with your individual account.'}
+          </p>
+          <div className="mm-hero-tiles">
+            <Link to="/pharmacy" className="mm-hero-tile mm-tile-emerald">
+              <span className="mm-tile-icon">
+                <Pill size={20} />
+              </span>
+              <span>
+                <strong>Pharmacy</strong>
+                <small>
+                  {inventoryData
+                    ? `${inventoryData.totalActiveProducts} active items · FEFO`
+                    : 'Medicines, batches & FEFO'}
+                </small>
+              </span>
+              <ArrowUpRight size={16} />
+            </Link>
+            <Link to="/mini-mart" className="mm-hero-tile mm-tile-coral">
+              <span className="mm-tile-icon">
+                <Store size={20} />
+              </span>
+              <span>
+                <strong>Mini-Mart</strong>
+                <small>
+                  {salesData
+                    ? `${salesData.todayTransactionsCount} sales today`
+                    : 'Fast barcode & retail POS'}
+                </small>
+              </span>
+              <ArrowUpRight size={16} />
+            </Link>
+            <Link to="/consultations" className="mm-hero-tile mm-tile-violet">
+              <span className="mm-tile-icon">
+                <HeartPulse size={20} />
+              </span>
+              <span>
+                <strong>Clinical Care</strong>
+                <small>Patients, vitals, Rx &amp; dispensing</small>
+              </span>
+              <ArrowUpRight size={16} />
+            </Link>
+            <Link to="/reports/financial" className="mm-hero-tile mm-tile-ocean">
+              <span className="mm-tile-icon">
+                <Activity size={20} />
+              </span>
+              <span>
+                <strong>Clear Money</strong>
+                <small>
+                  {today
+                    ? `Net collected ${formatMoney(today.cashActuallyReceivedKobo)}`
+                    : '6-pillar Naira accounting'}
+                </small>
+              </span>
+              <ArrowUpRight size={16} />
+            </Link>
+          </div>
+        </div>
+        {!user && (
+          <div className="mm-hero-cta-box">
+            <div className="mm-hero-shield">
+              <ShieldCheck size={26} />
+            </div>
+            <strong>Ready to start your shift?</strong>
+            <p>
+              {bootstrap?.required && !runtime.native
+                ? 'Use your one-time setup token to register the first owner account.'
+                : 'Sign in with your individual email and passphrase.'}
+            </p>
+            <div className="mm-hero-cta-buttons">
+              {bootstrap?.required && !runtime.native ? (
+                <Link className="button button-primary" to="/register">
+                  <UserPlus size={15} /> Set up owner
+                </Link>
+              ) : (
+                <Link className="button button-primary" to="/login">
+                  <LogIn size={15} /> Sign in now
+                </Link>
+              )}
+              {runtime.native && (
+                <Link className="button button-secondary" to="/settings?tab=connection">
+                  Pair phone
+                </Link>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {isFetching && (
         <div className="dashboard-skeleton" aria-live="polite">
           {[0, 1, 2, 3].map((index) => (
             <div key={index} className="skeleton-card" />
@@ -176,54 +322,58 @@ export function Dashboard() {
         </div>
       )}
 
-      {/* Headline numbers, each traceable to a report. */}
+      {/* Headline numbers, each traceable to a report — distinct vibrant color coding per money pillar */}
       <section className="stat-grid" aria-label="Today at a glance">
         <StatCard
-          icon={<ShoppingBag size={18} />}
-          tone="green"
+          icon={<ShoppingBag size={19} />}
+          tone="coral"
+          badge="1 · REVENUE"
           label="Sales today"
-          value={today ? formatMoney(today.salesRevenueKobo) : '—'}
+          value={today ? formatMoney(today.salesRevenueKobo) : '₦0.00'}
           caption={
             salesData
-              ? `${salesData.todayTransactionsCount} transaction${salesData.todayTransactionsCount === 1 ? '' : 's'}${salesData.todayVoidedCount ? ` · ${salesData.todayVoidedCount} voided` : ''}`
-              : 'Needs sales access'
+              ? `${salesData.todayTransactionsCount} completed sale${salesData.todayTransactionsCount === 1 ? '' : 's'}${salesData.todayVoidedCount ? ` · ${salesData.todayVoidedCount} voided` : ''}`
+              : 'Loading sales…'
           }
           to="/pos/sales"
           visible={canSeeSales}
         />
         <StatCard
-          icon={<Wallet size={18} />}
+          icon={<Wallet size={19} />}
           tone="teal"
+          badge="2 · CASH IN HAND"
           label="Money collected today"
-          value={today ? formatMoney(today.cashActuallyReceivedKobo) : '—'}
+          value={today ? formatMoney(today.cashActuallyReceivedKobo) : '₦0.00'}
           caption={
             today
-              ? `Cash ${formatMoney(today.cashMethodReceivedKobo)} · Transfer ${formatMoney(today.bankTransferReceivedKobo)}`
-              : 'Needs sales access'
+              ? `Cash ${formatMoney(today.cashMethodReceivedKobo)} · Transfer ${formatMoney(today.bankTransferReceivedKobo)} · POS ${formatMoney(today.posReceivedKobo)}`
+              : 'Loading collections…'
           }
           to="/cash-register"
           visible={canSeeSales}
         />
         <StatCard
-          icon={<TrendingUp size={18} />}
-          tone="green"
+          icon={<TrendingUp size={19} />}
+          tone="violet"
+          badge="3 · GROSS PROFIT"
           label="Gross profit today"
-          value={today ? formatMoney(today.grossProfitKobo) : '—'}
+          value={today ? formatMoney(today.grossProfitKobo) : '₦0.00'}
           caption={
-            today ? `Revenue minus ${formatMoney(today.costOfGoodsSoldKobo)} cost of goods` : '—'
+            today ? `Sales minus ${formatMoney(today.costOfGoodsSoldKobo)} COGS` : 'Loading profit…'
           }
           to="/reports/financial"
           visible={canSeeSales}
         />
         <StatCard
-          icon={<Receipt size={18} />}
+          icon={<Receipt size={19} />}
           tone="amber"
+          badge="4 · UNPAID CREDIT"
           label="Outstanding debts"
-          value={salesData ? formatMoney(today?.outstandingCreditKobo ?? 0) : '—'}
+          value={salesData ? formatMoney(today?.outstandingCreditKobo ?? 0) : '₦0.00'}
           caption={
             salesData
               ? `${salesData.openDebtCount} open across ${salesData.customersWithDebtCount} customer${salesData.customersWithDebtCount === 1 ? '' : 's'}`
-              : 'Needs sales access'
+              : 'Loading debts…'
           }
           to="/debts"
           visible={canSeeSales}
@@ -232,15 +382,15 @@ export function Dashboard() {
 
       <div className="dashboard-columns">
         <div className="dashboard-main">
-          <section className="card">
+          <section className="card mm-lift-card">
             <div className="card-heading">
               <div>
-                <h2>Last 7 days</h2>
-                <p>Net sales revenue per day, from your completed sales.</p>
+                <h2>Last 7 days revenue</h2>
+                <p>Net completed sales per day (excludes voided &amp; refunded items).</p>
               </div>
               {hasPermission(user?.permissions ?? [], 'reports.view') && (
                 <Link className="text-link" to="/reports">
-                  Full reports <ArrowRight size={14} />
+                  Sales breakdown <ArrowRight size={14} />
                 </Link>
               )}
             </div>
@@ -251,10 +401,12 @@ export function Dashboard() {
                     <TrendingUp size={20} />
                   </span>
                   <h3>No sales in the last seven days</h3>
-                  <p>The chart fills in as soon as you take your first sale.</p>
+                  <p>
+                    Take your first sale at the POS terminal to light up your live revenue bars.
+                  </p>
                   {user && hasPermission(user.permissions, 'pos.access') && (
-                    <Link className="button button-secondary" to="/pos">
-                      Take a sale
+                    <Link className="button button-primary" to="/pos">
+                      <ShoppingBag size={15} /> Take a sale
                     </Link>
                   )}
                 </div>
@@ -264,13 +416,17 @@ export function Dashboard() {
                   role="img"
                   aria-label="Net sales revenue for the last seven days"
                 >
-                  {trend.map((point) => {
+                  {trend.map((point, index) => {
                     const height = Math.max(
-                      3,
+                      4,
                       Math.round((point.netSalesRevenueKobo / trendMax) * 100),
                     );
                     return (
-                      <div key={point.date} className="bar-column">
+                      <div
+                        key={point.date}
+                        className="bar-column"
+                        style={{ animationDelay: `${index * 60}ms` }}
+                      >
                         <span className="bar-value">{formatMoney(point.netSalesRevenueKobo)}</span>
                         <div className="bar-track">
                           <div
@@ -291,26 +447,38 @@ export function Dashboard() {
               )
             ) : (
               <div className="chart-empty">
-                <p className="muted">Sales access is needed to display this chart.</p>
+                <span className="empty-icon">
+                  <LockKeyhole size={20} />
+                </span>
+                <h3>Protected revenue chart</h3>
+                <p className="muted">
+                  {user
+                    ? 'Sales viewing permission is needed to display 7-day revenue.'
+                    : 'Sign in to view your 7-day revenue trend.'}
+                </p>
               </div>
             )}
           </section>
 
-          <section className="card">
+          <section className="card mm-lift-card">
             <div className="card-heading">
               <div>
-                <h2>Recent sales</h2>
-                <p>The last transactions taken at the counter.</p>
+                <h2>Recent counter sales</h2>
+                <p>Latest receipts with clear Naira totals.</p>
               </div>
               <Link className="text-link" to="/pos/sales">
                 All sales <ArrowRight size={14} />
               </Link>
             </div>
             {!salesData ? (
-              <p className="card-empty muted">Sales access is needed to display recent sales.</p>
+              <p className="card-empty muted">
+                {user
+                  ? 'Sales access is needed to display recent sales.'
+                  : 'Sign in to see recent sales receipts.'}
+              </p>
             ) : salesData.recentSales.length === 0 ? (
               <p className="card-empty muted">
-                No sales recorded yet. The first one will appear here with its receipt number.
+                No sales recorded yet. Completed POS checkouts appear here immediately.
               </p>
             ) : (
               <div className="table-scroll">
@@ -321,7 +489,7 @@ export function Dashboard() {
                       <th scope="col">Customer</th>
                       <th scope="col">When</th>
                       <th scope="col" className="numeric">
-                        Total
+                        Total (₦)
                       </th>
                       <th scope="col">Status</th>
                     </tr>
@@ -336,7 +504,7 @@ export function Dashboard() {
                         </td>
                         <td>{sale.customerName ?? 'Walk-in'}</td>
                         <td className="muted small">{formatDateTime(sale.createdAt)}</td>
-                        <td className="numeric">{formatMoney(sale.totalKobo)}</td>
+                        <td className="numeric mm-money-cell">{formatMoney(sale.totalKobo)}</td>
                         <td>
                           <span
                             className={`status-pill status-${sale.status === 'completed' ? 'green' : 'neutral'}`}
@@ -352,18 +520,22 @@ export function Dashboard() {
             )}
           </section>
 
-          <section className="card">
+          <section className="card mm-lift-card">
             <div className="card-heading">
               <div>
-                <h2>Recent stock movements</h2>
-                <p>Every change to a balance, straight from the immutable ledger.</p>
+                <h2>Recent stock ledger movements</h2>
+                <p>Every receipt, sale, dispensing &amp; adjustment recorded immutably.</p>
               </div>
               <Link className="text-link" to="/inventory/movements">
                 Full ledger <ArrowRight size={14} />
               </Link>
             </div>
             {!inventoryData ? (
-              <p className="card-empty muted">Inventory access is needed to display the ledger.</p>
+              <p className="card-empty muted">
+                {user
+                  ? 'Inventory access is needed to display the stock ledger.'
+                  : 'Sign in to see real-time stock movements.'}
+              </p>
             ) : inventoryData.recentMovements.length === 0 ? (
               <p className="card-empty muted">No stock has moved yet.</p>
             ) : (
@@ -404,19 +576,23 @@ export function Dashboard() {
         </div>
 
         <aside className="dashboard-side">
-          <section className="card attention-card">
+          <section className="card attention-card mm-lift-card">
             <div className="card-heading">
               <div>
                 <h2>Needs attention</h2>
-                <p>Generated from your stock and customer records.</p>
+                <p>Live expiry, reorder &amp; credit alerts.</p>
               </div>
             </div>
             {alerts.length === 0 ? (
               <div className="all-clear">
                 <CheckCircle2 size={20} />
                 <div>
-                  <strong>Nothing needs attention</strong>
-                  <p>No expired stock, no low stock, no open balances.</p>
+                  <strong>{user ? 'Nothing needs attention' : 'Alerts activate on sign-in'}</strong>
+                  <p>
+                    {user
+                      ? 'No expired stock, no low stock, no overdue balances.'
+                      : 'Sign in to check expired batches, low stock and open debts.'}
+                  </p>
                 </div>
               </div>
             ) : (
@@ -445,22 +621,24 @@ export function Dashboard() {
             )}
           </section>
 
-          <section className="card">
+          <section className="card mm-lift-card">
             <div className="card-heading">
               <div>
-                <h2>Inventory value</h2>
-                <p>What is on the shelf right now.</p>
+                <h2>Shelf valuation</h2>
+                <p>Cost value vs. retail value kept distinct.</p>
               </div>
             </div>
             {inventoryData ? (
               <dl className="mini-stats">
                 <div>
-                  <dt>At cost</dt>
-                  <dd>{formatMoney(inventoryData.stockValueCostKobo)}</dd>
+                  <dt>Stock at cost</dt>
+                  <dd className="mm-money-emerald">
+                    {formatMoney(inventoryData.stockValueCostKobo)}
+                  </dd>
                 </div>
                 <div>
-                  <dt>At retail</dt>
-                  <dd>{formatMoney(inventoryData.retailValueKobo)}</dd>
+                  <dt>Retail shelf value</dt>
+                  <dd className="mm-money-ocean">{formatMoney(inventoryData.retailValueKobo)}</dd>
                 </div>
                 <div>
                   <dt>Units on hand</dt>
@@ -480,98 +658,107 @@ export function Dashboard() {
                 </div>
               </dl>
             ) : (
-              <p className="card-empty muted">Inventory access is needed to display stock value.</p>
+              <p className="card-empty muted">
+                {user
+                  ? 'Inventory access is needed to display stock valuation.'
+                  : 'Sign in to view cost and retail shelf valuation.'}
+              </p>
             )}
           </section>
 
           {financeData && (
-            <section className="card">
+            <section className="card mm-lift-card">
               <div className="card-heading">
                 <div>
-                  <h2>This month</h2>
-                  <p>Cash-in, cost and profit kept separate.</p>
+                  <h2>Month-to-date money</h2>
+                  <p>Revenue, cash-in, expenses &amp; net operating profit.</p>
                 </div>
                 <Link className="text-link" to="/reports/financial">
-                  Report <ArrowRight size={14} />
+                  Full P&amp;L <ArrowRight size={14} />
                 </Link>
               </div>
               <dl className="mini-stats">
                 <div>
-                  <dt>Revenue</dt>
+                  <dt>Net sales revenue</dt>
                   <dd>{formatMoney(financeData.sales.netSalesRevenueKobo)}</dd>
                 </div>
                 <div>
-                  <dt>Collected</dt>
-                  <dd>{formatMoney(financeData.collections.totalReceivedKobo)}</dd>
+                  <dt>Cash collected</dt>
+                  <dd className="mm-money-emerald">
+                    {formatMoney(financeData.collections.totalReceivedKobo)}
+                  </dd>
                 </div>
                 <div>
                   <dt>Operating expenses</dt>
-                  <dd>{formatMoney(financeData.expenses.netKobo)}</dd>
+                  <dd className="mm-money-coral">{formatMoney(financeData.expenses.netKobo)}</dd>
                 </div>
                 <div>
                   <dt>Operating profit</dt>
-                  <dd>{formatMoney(financeData.profitability.operatingProfitKobo)}</dd>
+                  <dd className="mm-money-violet">
+                    {formatMoney(financeData.profitability.operatingProfitKobo)}
+                  </dd>
                 </div>
               </dl>
             </section>
           )}
 
-          <section className="card quick-actions">
+          <section className="card quick-actions mm-lift-card">
             <div className="card-heading">
               <div>
-                <h2>Quick actions</h2>
-                <p>The things you do most, one click away.</p>
+                <h2>Quick launchpad</h2>
+                <p>One-tap actions for your current role.</p>
               </div>
             </div>
             <div className="quick-grid">
               {user && hasPermission(user.permissions, 'pos.access') && (
-                <Link to="/pos">
-                  <ShoppingBag size={17} /> Sell
+                <Link to="/pos" className="mm-quick-coral">
+                  <ShoppingBag size={17} /> Sell at POS
                 </Link>
               )}
               {user && hasPermission(user.permissions, 'stock.receive') && (
-                <Link to="/inventory/receive">
+                <Link to="/inventory/receive" className="mm-quick-emerald">
                   <Package size={17} /> Receive stock
                 </Link>
               )}
               {user && hasPermission(user.permissions, 'products.create') && (
-                <Link to="/inventory/products/new">
+                <Link to="/inventory/products/new" className="mm-quick-ocean">
                   <Plus size={17} /> New product
                 </Link>
               )}
               {user && hasPermission(user.permissions, 'prescriptions.dispense') && (
-                <Link to="/dispensing">
-                  <Pill size={17} /> Dispense
+                <Link to="/dispensing" className="mm-quick-violet">
+                  <Pill size={17} /> Dispense Rx
                 </Link>
               )}
               {user && hasPermission(user.permissions, 'patients.register') && (
-                <Link to="/patients/new">
+                <Link to="/patients/new" className="mm-quick-rose">
                   <Users size={17} /> New patient
                 </Link>
               )}
               {user && hasPermission(user.permissions, 'purchases.create') && (
-                <Link to="/purchases/new">
-                  <ShoppingCart size={17} /> New purchase
+                <Link to="/purchases/new" className="mm-quick-amber">
+                  <ShoppingCart size={17} /> Purchase order
                 </Link>
               )}
               {user && hasPermission(user.permissions, 'expenses.create') && (
-                <Link to="/inventory/expenses">
+                <Link to="/expenses" className="mm-quick-coral">
                   <Receipt size={17} /> Record expense
                 </Link>
               )}
-              <Link to="/inventory/batches">
+              <Link to="/inventory/batches" className="mm-quick-teal">
                 <CalendarDays size={17} /> Expiry watch
               </Link>
             </div>
           </section>
         </aside>
       </div>
-    </>
+    </div>
   );
 }
 
 function StatCard({
   icon,
+  badge,
   label,
   value,
   caption,
@@ -580,29 +767,35 @@ function StatCard({
   visible,
 }: {
   icon: React.ReactNode;
+  badge: string;
   label: string;
   value: string;
   caption: string;
   to: string;
-  tone: 'green' | 'teal' | 'amber';
+  tone: 'green' | 'teal' | 'amber' | 'coral' | 'violet';
   visible: boolean;
 }) {
   const body = (
     <>
       <div className="stat-top">
         <span className={`stat-icon ${tone}`}>{icon}</span>
-        <span className="stat-label">{label}</span>
+        <div className="stat-label-stack">
+          <span className={`stat-pillar-tag tone-${tone}`}>{badge}</span>
+          <span className="stat-label">{label}</span>
+        </div>
       </div>
       <strong className="stat-value">{visible ? value : '—'}</strong>
-      <span className="stat-caption">{visible ? caption : 'You do not have access to this'}</span>
+      <span className="stat-caption">
+        {visible ? caption : 'Sign in with authorized access to view'}
+      </span>
     </>
   );
   return visible ? (
-    <Link className="stat-card" to={to}>
+    <Link className={`stat-card stat-card-${tone}`} to={to}>
       {body}
     </Link>
   ) : (
-    <div className="stat-card is-locked">{body}</div>
+    <div className={`stat-card stat-card-${tone} is-locked`}>{body}</div>
   );
 }
 

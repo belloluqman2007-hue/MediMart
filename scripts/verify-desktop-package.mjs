@@ -26,6 +26,10 @@ console.log(`Verifying the Windows package at ${appDir}`);
 
 requireFile('MediMart.exe', 'the Electron runtime, renamed so the shop sees one obvious program');
 requireFile('resources/app/package.json', 'tells Electron which entry point to run');
+requireFile(
+  'resources/app/build-info.json',
+  'embeds version and git commit SHA inside the package',
+);
 requireFile('resources/app/launch.mjs', 'the launcher Electron executes');
 requireFile('resources/app/main.mjs', 'the desktop shell (window + local server)');
 requireFile('resources/app/assets/icon.png', 'the window and taskbar icon');
@@ -57,7 +61,7 @@ if (
 )
   problems.push('missing argon2 win32-x64 prebuild');
 
-// The interface must reference assets that are actually present.
+// The interface must reference assets that are actually present and never bundle Phase 1 placeholders.
 const indexHtml = join(appDir, 'resources/server/apps/web/dist/index.html');
 if (existsSync(indexHtml)) {
   const html = readFileSync(indexHtml, 'utf8');
@@ -66,6 +70,11 @@ if (existsSync(indexHtml)) {
   for (const asset of assets) {
     const full = join(appDir, 'resources/server/apps/web/dist', asset.replace('./', ''));
     if (!existsSync(full)) problems.push(`index.html references a missing asset: ${asset}`);
+    else if (asset.endsWith('.js')) {
+      const code = readFileSync(full, 'utf8');
+      if (code.includes('business features will be introduced in a later phase'))
+        problems.push(`stale Phase 1 placeholder text found inside packaged bundle: ${asset}`);
+    }
   }
 }
 
