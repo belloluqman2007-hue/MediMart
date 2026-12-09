@@ -186,6 +186,7 @@ export function PermissionsPage() {
   return (
     <>
       <PageHeading
+        eyebrow="Administration"
         title="Permissions"
         description="Choose exactly what each role can do. The server enforces every rule — hiding a button is never the protection."
       />

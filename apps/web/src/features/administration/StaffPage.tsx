@@ -68,6 +68,7 @@ export function StaffPage() {
   return (
     <>
       <PageHeading
+        eyebrow="Administration"
         title="Staff"
         description="Every person who signs in to MediMart gets their own account and their own permissions. Nothing is shared."
         action={

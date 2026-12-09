@@ -1021,6 +1021,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeading
+        eyebrow="Administration"
         title="Workspace settings"
         description="A few thoughtful details. A workspace that feels like yours."
         action={

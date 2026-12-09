@@ -85,6 +85,7 @@ export function AuditLogsPage() {
   return (
     <>
       <PageHeading
+        eyebrow="Administration"
         title="Audit logs"
         description="An append-only record of every consequential action: who did it, when, from which device, and what changed."
         action={<span className="muted small">Showing the {PAGE_SIZE} most recent entries</span>}

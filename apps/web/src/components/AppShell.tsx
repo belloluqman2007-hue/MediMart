@@ -162,8 +162,35 @@ export function AppShell() {
   const filtered = navigation.filter((item) =>
     `${item.label} ${item.group}`.toLowerCase().includes(search.toLowerCase()),
   );
+  const path = location.pathname;
+  const pageTheme =
+    path === '/'
+      ? 'dashboard'
+      : path.startsWith('/pos') || path.startsWith('/customers')
+        ? 'coral'
+        : path.startsWith('/pharmacy') || path.startsWith('/inventory')
+          ? 'emerald'
+          : path.startsWith('/mini-mart')
+            ? 'amber'
+            : path.startsWith('/patients') ||
+                path.startsWith('/consultations') ||
+                path.startsWith('/prescriptions') ||
+                path.startsWith('/dispensing') ||
+                path.startsWith('/patient-reports')
+              ? 'violet'
+              : path.startsWith('/backup-sync')
+                ? 'teal'
+                : path.startsWith('/expenses') ||
+                    path.startsWith('/cash-register') ||
+                    path.startsWith('/debts') ||
+                    path.startsWith('/reports') ||
+                    path.startsWith('/purchases') ||
+                    path.startsWith('/suppliers') ||
+                    path.startsWith('/supplier-')
+                  ? 'ocean'
+                  : 'rose';
   return (
-    <div className="app-shell">
+    <div className={`app-shell mm-theme-${pageTheme}`}>
       <a
         href="#main-content"
         className="skip-link"
