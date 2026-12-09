@@ -66,6 +66,7 @@ export function MiniMartPage() {
   return (
     <>
       <PageHeading
+        eyebrow="Business · Retail"
         title="Mini-Mart"
         description="Everyday retail that shares one stock ledger, one till and one set of reports with the pharmacy."
         action={

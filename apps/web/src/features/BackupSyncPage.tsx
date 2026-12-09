@@ -1,16 +1,25 @@
 import { useCallback, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
+  CalendarClock,
   CheckCircle2,
+  Clock,
   Database,
   DownloadCloud,
+  FileCheck2,
   FolderOpen,
   HardDriveDownload,
+  Lock,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   UploadCloud,
+  Usb,
 } from 'lucide-react';
 import {
   offlineRecordTypeLabels,
@@ -171,13 +180,20 @@ export function BackupSyncPage() {
         tableCounts: Record<string, number>;
       }>(`/api/backups/${encodeURIComponent(fileName)}/verify`);
       const total = Object.values(result.tableCounts).reduce((sum, v) => sum + Math.max(0, v), 0);
+      const ok = result.integrityOk && result.checksumOk;
       setVerifyResult({
         fileName,
-        ok: result.integrityOk && result.checksumOk,
-        detail: result.integrityOk
+        ok,
+        detail: ok
           ? `Integrity check passed · schema version ${result.migrationVersion} · ${total.toLocaleString()} records`
           : 'This file failed its integrity check. Do not use it to restore.',
       });
+      notify(
+        ok
+          ? `Backup ${fileName} verified intact (${total.toLocaleString()} records).`
+          : `Backup ${fileName} failed verification.`,
+        ok ? 'success' : 'error',
+      );
     } catch (caught) {
       setVerifyResult({ fileName, ok: false, detail: errorMessage(caught) });
     } finally {
@@ -204,6 +220,12 @@ export function BackupSyncPage() {
   }
 
   const canManage = Boolean(user && user.permissions.includes('sync.manage'));
+  const pendingCount = localSummary?.pending ?? status?.pending ?? 0;
+  const attentionCount =
+    (localSummary?.rejected ?? status?.rejected ?? 0) +
+    (localSummary?.conflict ?? status?.conflict ?? 0);
+  const syncedTodayCount = summary?.syncedToday ?? 0;
+  const verifiedBackupCount = (backups?.items ?? []).filter((b) => b.verified).length;
 
   const failureMessage = state.data?.failure ? errorMessage(state.data.failure.reason) : null;
   if (state.loading && !state.data)
@@ -214,11 +236,11 @@ export function BackupSyncPage() {
     );
 
   return (
-    <>
+    <div className="backup-workspace">
       <PageHeading
         eyebrow="Administration"
         title="Backup and Sync"
-        description="Synchronize sales captured on phones, and keep verified copies of your business data."
+        description="Organized data vault — synchronize offline Android records and maintain checksum-verified SQLite snapshots."
         action={
           <Button variant="secondary" onClick={reload} disabled={busy !== null}>
             <RefreshCw size={15} /> Refresh
@@ -227,39 +249,128 @@ export function BackupSyncPage() {
       />
       <FormError message={error ?? failureMessage} />
 
+      {/* 1. Top 4-Card KPI Strip for Instant Clarity */}
+      <section className="stat-grid" aria-label="Backup and sync status at a glance">
+        <div className="stat-card stat-card-emerald">
+          <div className="stat-top">
+            <span className="stat-icon green">
+              <ShieldCheck size={18} />
+            </span>
+            <div className="stat-label-stack">
+              <span className="stat-pillar-tag tone-green">DATA VAULT</span>
+              <span className="stat-label">Verified backups</span>
+            </div>
+          </div>
+          <strong className="stat-value">{verifiedBackupCount}</strong>
+          <span className="stat-caption">
+            {backups?.settings.lastRunAt
+              ? `Latest: ${formatDateTime(backups.settings.lastRunAt)}`
+              : 'Create your first verified copy'}
+          </span>
+        </div>
+
+        <div className="stat-card stat-card-teal">
+          <div className="stat-top">
+            <span className="stat-icon teal">
+              <UploadCloud size={18} />
+            </span>
+            <div className="stat-label-stack">
+              <span className="stat-pillar-tag tone-teal">SYNCED TODAY</span>
+              <span className="stat-label">Phone records applied</span>
+            </div>
+          </div>
+          <strong className="stat-value">{syncedTodayCount.toLocaleString()}</strong>
+          <span className="stat-caption">
+            {summary?.lastSyncedAt
+              ? `Last sync ${formatDateTime(summary.lastSyncedAt)}`
+              : 'Ready for paired Android devices'}
+          </span>
+        </div>
+
+        <div className="stat-card stat-card-violet">
+          <div className="stat-top">
+            <span className="stat-icon violet">
+              <Clock size={18} />
+            </span>
+            <div className="stat-label-stack">
+              <span className="stat-pillar-tag tone-violet">OUTBOX QUEUE</span>
+              <span className="stat-label">Waiting on device</span>
+            </div>
+          </div>
+          <strong className="stat-value">{pendingCount.toLocaleString()}</strong>
+          <span className="stat-caption">
+            {pendingCount === 0
+              ? 'Queue is completely clear'
+              : 'Queued safely for central verification'}
+          </span>
+        </div>
+
+        <div className="stat-card stat-card-coral">
+          <div className="stat-top">
+            <span className="stat-icon coral">
+              <ShieldAlert size={18} />
+            </span>
+            <div className="stat-label-stack">
+              <span className="stat-pillar-tag tone-coral">REVIEW</span>
+              <span className="stat-label">Conflicts &amp; rejected</span>
+            </div>
+          </div>
+          <strong className="stat-value">{attentionCount.toLocaleString()}</strong>
+          <span className="stat-caption">
+            {attentionCount === 0
+              ? 'Zero sync conflicts or rejections'
+              : 'Inspect device log table below'}
+          </span>
+        </div>
+      </section>
+
+      {/* 2. Two Structured Side-by-Side Operational Cards */}
       <div className="backup-sync-grid">
-        <section className="card backup-sync-card">
-          <header>
-            <Smartphone size={20} />
-            <div>
-              <h2>Synchronization</h2>
-              <p>Records kept on this device are checked by the shop computer before they count.</p>
+        <section className="card backup-sync-card mm-card-violet">
+          <header className="backup-card-head">
+            <span className="health-section-icon tone-violet">
+              <Smartphone size={20} />
+            </span>
+            <div className="backup-head-copy">
+              <div className="backup-title-row">
+                <h2>Synchronization</h2>
+                <span className="mm-pill-badge mm-pill-violet">
+                  {native ? 'Android Outbox' : 'Central Hub'}
+                </span>
+              </div>
+              <p>Records kept on phones are verified by the shop computer before they count.</p>
             </div>
           </header>
+
           {!native && (
-            <p className="small muted">
-              Offline capture is available in the Android application. On this computer you can
-              review and verify what the phones have sent.
-            </p>
+            <div className="backup-info-strip tone-violet">
+              <Sparkles size={15} />
+              <span>
+                Offline capture runs on paired Android phones. Here on the shop computer you can
+                audit and verify every record phones have pushed.
+              </span>
+            </div>
           )}
-          <dl className="backup-stat-list">
-            <div>
+
+          <dl className="backup-stat-list backup-stat-grid-2x2">
+            <div className="backup-stat-tile tone-violet">
               <dt>Waiting on this device</dt>
               <dd>{(localSummary?.pending ?? status?.pending ?? 0).toLocaleString()}</dd>
             </div>
-            <div>
+            <div className="backup-stat-tile tone-amber">
               <dt>Needs attention</dt>
               <dd>{(localSummary?.rejected ?? status?.rejected ?? 0).toLocaleString()}</dd>
             </div>
-            <div>
+            <div className="backup-stat-tile tone-coral">
               <dt>Conflicts to review</dt>
               <dd>{(localSummary?.conflict ?? status?.conflict ?? 0).toLocaleString()}</dd>
             </div>
-            <div>
+            <div className="backup-stat-tile tone-emerald">
               <dt>Synchronized today</dt>
               <dd>{(summary?.syncedToday ?? 0).toLocaleString()}</dd>
             </div>
           </dl>
+
           {localSummary?.lastError && (
             <p className="small backup-warning">
               <AlertTriangle size={14} /> Latest problem: {localSummary.lastError}
@@ -270,20 +381,30 @@ export function BackupSyncPage() {
               <AlertTriangle size={14} /> Latest problem: {summary.lastError}
             </p>
           )}
-          {native && (
-            <div className="backup-actions">
-              <Button
-                onClick={() => void synchronize()}
-                disabled={busy !== null || (localSummary?.pending ?? 0) === 0}
-              >
-                <UploadCloud size={15} /> Synchronize now
-              </Button>
-              <span className="small muted">
-                Last successful synchronization:{' '}
-                {summary?.lastSyncedAt ? formatDateTime(summary.lastSyncedAt) : 'not yet recorded'}
-              </span>
-            </div>
-          )}
+
+          <div className="backup-card-footer">
+            {native ? (
+              <>
+                <Button
+                  onClick={() => void synchronize()}
+                  disabled={busy !== null || (localSummary?.pending ?? 0) === 0}
+                >
+                  <UploadCloud size={15} /> Synchronize now
+                </Button>
+                <span className="small muted">
+                  Last sync:{' '}
+                  {summary?.lastSyncedAt
+                    ? formatDateTime(summary.lastSyncedAt)
+                    : 'not yet recorded'}
+                </span>
+              </>
+            ) : (
+              <Link className="text-link" to="/settings?tab=devices">
+                Manage paired Android phones <ArrowRight size={14} />
+              </Link>
+            )}
+          </div>
+
           {outcome && (
             <div className={outcome.offline ? 'backup-outcome warn' : 'backup-outcome'}>
               {outcome.offline ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}
@@ -296,37 +417,52 @@ export function BackupSyncPage() {
           )}
         </section>
 
-        <section className="card backup-sync-card">
-          <header>
-            <HardDriveDownload size={20} />
-            <div>
-              <h2>Backups</h2>
+        <section className="card backup-sync-card mm-card-emerald">
+          <header className="backup-card-head">
+            <span className="health-section-icon tone-emerald">
+              <HardDriveDownload size={20} />
+            </span>
+            <div className="backup-head-copy">
+              <div className="backup-title-row">
+                <h2>Backups</h2>
+                <span
+                  className={`mm-pill-badge ${backups?.settings.automaticEnabled ? 'mm-pill-emerald' : 'mm-pill-amber'}`}
+                >
+                  {backups?.settings.automaticEnabled ? 'Auto-Backup Active' : 'Manual Mode'}
+                </span>
+              </div>
               <p>
-                Each backup is a complete copy of your business database, verified after writing.
+                Complete SQLite snapshot of your business ledger, SHA-256 verified immediately after
+                writing.
               </p>
             </div>
           </header>
-          <dl className="backup-stat-list">
+
+          <div className="backup-folder-callout">
+            <FolderOpen size={16} />
             <div>
-              <dt>Backup folder</dt>
-              <dd className="backup-path">
+              <span className="backup-folder-label">Destination folder</span>
+              <code className="backup-path">
                 {backups?.directory || backups?.defaultDirectory || '—'}
-              </dd>
+              </code>
             </div>
-            <div>
-              <dt>Automatic backups</dt>
+          </div>
+
+          <dl className="backup-stat-list backup-stat-grid-3">
+            <div className="backup-stat-tile tone-emerald">
+              <dt>Schedule</dt>
               <dd>
                 {backups?.settings.automaticEnabled
-                  ? `Every ${backups.settings.intervalHours} hours while MediMart is open`
+                  ? `Every ${backups.settings.intervalHours}h`
                   : 'Off'}
               </dd>
             </div>
-            <div>
-              <dt>Copies kept</dt>
-              <dd>{backups?.settings.retentionCount ?? 14}</dd>
+            <div className="backup-stat-tile tone-ocean">
+              <dt>Retention</dt>
+              <dd>{backups?.settings.retentionCount ?? 14} copies kept</dd>
             </div>
-            <div>
-              <dt>Last backup</dt>
+            <div className="backup-stat-tile tone-teal">
+              <dt>Last snapshot</dt>
               <dd>
                 {backups?.settings.lastRunAt
                   ? formatDateTime(backups.settings.lastRunAt)
@@ -334,39 +470,61 @@ export function BackupSyncPage() {
               </dd>
             </div>
           </dl>
+
           {canManage && (
-            <div className="backup-actions">
+            <div className="backup-card-footer">
               <Button onClick={() => void createBackup()} disabled={busy !== null}>
                 <Database size={15} /> Create backup now
               </Button>
               <span className="small muted">
-                On the Windows application the folder defaults to your Documents.
+                Safe to run during live counter sales (SQLite online backup).
               </span>
             </div>
           )}
         </section>
       </div>
 
-      <section className="card">
+      {/* 3. Cleanly Arranged Backup History Ledger */}
+      <section className="card mm-card-ocean">
         <div className="card-heading">
-          <div>
-            <h2>Backup history</h2>
-            <p>Verify a copy before you rely on it. Restoring needs an explicit confirmation.</p>
+          <div className="backup-section-title">
+            <span className="health-section-icon tone-ocean">
+              <FileCheck2 size={18} />
+            </span>
+            <div>
+              <h2>Backup history</h2>
+              <p>Verify any archive’s checksum &amp; schema before relying on it for recovery.</p>
+            </div>
           </div>
           <Badge tone="green">
             <ShieldCheck size={13} /> Verified on write
           </Badge>
         </div>
+
+        {verifyResult && (
+          <div className={`backup-outcome backup-verify-banner ${verifyResult.ok ? '' : 'warn'}`}>
+            {verifyResult.ok ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+            <span>
+              <strong>{verifyResult.fileName}</strong> — {verifyResult.detail}
+            </span>
+          </div>
+        )}
+
         {backups?.items.length ? (
           <div className="table-scroll">
             <table className="data-table backup-history">
               <thead>
                 <tr>
-                  <th scope="col">File</th>
+                  <th scope="col">Snapshot file</th>
+                  <th scope="col">Trigger</th>
                   <th scope="col">Created</th>
-                  <th scope="col">Size</th>
-                  <th scope="col">Records</th>
-                  <th scope="col">State</th>
+                  <th scope="col" className="numeric">
+                    Size
+                  </th>
+                  <th scope="col" className="numeric">
+                    Rows
+                  </th>
+                  <th scope="col">Integrity</th>
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
@@ -374,14 +532,20 @@ export function BackupSyncPage() {
                 {backups.items.map((item) => (
                   <tr key={item.id}>
                     <td>
-                      <code>{item.fileName}</code>
-                      <div className="small muted">
-                        {item.kind === 'manual' ? 'Manual' : 'Automatic'}
-                      </div>
+                      <code className="backup-file-chip">{item.fileName}</code>
                     </td>
-                    <td>{formatDateTime(item.createdAt)}</td>
-                    <td>{bytes(item.sizeBytes)}</td>
-                    <td>{item.countsTotal.toLocaleString()}</td>
+                    <td>
+                      <span
+                        className={`mm-type-tag ${item.kind === 'manual' ? 'tone-violet' : 'tone-teal'}`}
+                      >
+                        {item.kind === 'manual' ? 'Manual' : 'Automatic'}
+                      </span>
+                    </td>
+                    <td className="small">{formatDateTime(item.createdAt)}</td>
+                    <td className="numeric">{bytes(item.sizeBytes)}</td>
+                    <td className="numeric">
+                      <strong>{item.countsTotal.toLocaleString()}</strong>
+                    </td>
                     <td>
                       {item.verified ? (
                         <StatusBadge tone="green">Verified</StatusBadge>
@@ -415,30 +579,29 @@ export function BackupSyncPage() {
             </table>
           </div>
         ) : (
-          <p className="small muted">
-            No backup has been recorded yet. Create one before you start using MediMart for real
-            business.
-          </p>
-        )}
-        {verifyResult && (
-          <div className={`backup-outcome ${verifyResult.ok ? '' : 'warn'}`}>
-            {verifyResult.ok ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
-            <span>
-              <strong>{verifyResult.fileName}</strong> — {verifyResult.detail}
-            </span>
+          <div className="backup-empty-state">
+            <Database size={24} />
+            <strong>No backup snapshots recorded yet</strong>
+            <p className="small muted">
+              Click “Create backup now” above before taking live counter transactions.
+            </p>
           </div>
         )}
       </section>
 
-      <section className="card backup-records">
+      {/* 4. Connected Device Sync Ledger */}
+      <section className="card backup-records mm-card-teal">
         <div className="card-heading">
-          <div>
-            <h2>Records from connected devices</h2>
-            <p>
-              Everything a phone captured is listed here, including anything it could not apply.
-            </p>
+          <div className="backup-section-title">
+            <span className="health-section-icon tone-teal">
+              <DownloadCloud size={18} />
+            </span>
+            <div>
+              <h2>Records from connected devices</h2>
+              <p>Every offline sale, debt payment or clinical record pushed from paired phones.</p>
+            </div>
           </div>
-          <Badge>
+          <Badge tone="green">
             <DownloadCloud size={13} /> {records.length} shown
           </Badge>
         </div>
@@ -526,30 +689,69 @@ export function BackupSyncPage() {
             </table>
           </div>
         ) : (
-          <p className="small muted">
-            No phone has synchronized any records yet. Pair a phone under Settings → Device pairing.
-          </p>
+          <div className="backup-empty-state">
+            <Smartphone size={22} />
+            <strong>No mobile sync records yet</strong>
+            <p className="small muted">
+              Pair an Android phone under{' '}
+              <Link className="text-link" to="/settings?tab=devices">
+                Settings → Device pairing
+              </Link>{' '}
+              to capture offline sales and sync them here.
+            </p>
+          </div>
         )}
       </section>
 
-      <section className="card backup-help">
-        <header>
-          <FolderOpen size={20} />
+      {/* 5. Structured 3-Column Protection Guide ("What a backup contains") */}
+      <section className="card backup-help mm-card-amber">
+        <header className="backup-card-head">
+          <span className="health-section-icon tone-amber">
+            <FolderOpen size={20} />
+          </span>
           <div>
             <h2>What a backup contains</h2>
             <p>
-              Products, stock movements, sales, customers, patient and prescription records,
-              purchases, expenses, staff accounts and permission data are all in the same database
-              file. Password hashes travel with it, so keep the folder private; patient information
-              is only as protected as the folder you choose.
+              Every MediMart backup is a single self-contained SQLite file stored in your Documents
+              folder by default — simple to copy, verify and protect.
             </p>
           </div>
         </header>
-        <p className="small muted">
-          Recommended routine: keep automatic daily backups on, copy the backup folder to a USB
-          drive at closing each week, and verify one backup each month. Never delete the folder
-          while MediMart is open.
-        </p>
+
+        <div className="backup-guide-grid">
+          <div className="backup-guide-item tone-emerald">
+            <span className="health-section-icon tone-emerald">
+              <Database size={16} />
+            </span>
+            <strong>Complete Business &amp; Clinical Ledger</strong>
+            <p>
+              Products, batches, stock movements, sales, customer debts, patient profiles,
+              consultations, prescriptions, purchases, expenses, staff &amp; permissions.
+            </p>
+          </div>
+
+          <div className="backup-guide-item tone-coral">
+            <span className="health-section-icon tone-coral">
+              <Lock size={16} />
+            </span>
+            <strong>Privacy &amp; Access Protection</strong>
+            <p>
+              Argon2id password hashes and confidential patient records travel inside the backup
+              file. Keep your backup folder and external drives locked to authorized owners.
+            </p>
+          </div>
+
+          <div className="backup-guide-item tone-ocean">
+            <span className="health-section-icon tone-ocean">
+              <Usb size={16} />
+            </span>
+            <strong>Recommended Weekly Routine</strong>
+            <p>
+              Leave automatic backups enabled, copy your backup folder to an external USB drive
+              every Friday at closing, and run “Verify” once a month.
+            </p>
+          </div>
+        </div>
       </section>
 
       <Modal
@@ -558,10 +760,19 @@ export function BackupSyncPage() {
         title="Restore this backup?"
       >
         <div className="modal-form">
+          <div className="backup-restore-alert">
+            <CalendarClock size={18} />
+            <div>
+              <strong>Target snapshot: {restoreTarget?.fileName}</strong>
+              <small>
+                Created {restoreTarget ? formatDateTime(restoreTarget.createdAt) : ''} ·{' '}
+                {restoreTarget ? `${restoreTarget.countsTotal.toLocaleString()} records` : ''}
+              </small>
+            </div>
+          </div>
           <p>
             Restoring replaces all current business data with the contents of{' '}
-            <strong>{restoreTarget?.fileName}</strong>, created{' '}
-            {restoreTarget ? formatDateTime(restoreTarget.createdAt) : ''}.
+            <strong>{restoreTarget?.fileName}</strong>.
           </p>
           <p className="small muted">
             Anything recorded after that backup will no longer be in MediMart. A safety copy of the
@@ -577,7 +788,7 @@ export function BackupSyncPage() {
           </Field>
         </div>
       </Modal>
-    </>
+    </div>
   );
 }
 

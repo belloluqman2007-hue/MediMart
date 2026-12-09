@@ -73,6 +73,7 @@ export function PharmacyPage() {
   return (
     <>
       <PageHeading
+        eyebrow="Business · Pharmacy"
         title="Pharmacy"
         description="Dispensing, medicine stock and expiry in one operational view. Everything here reads from the same stock ledger as the rest of MediMart."
         action={
