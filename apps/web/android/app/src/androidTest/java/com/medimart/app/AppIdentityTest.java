@@ -5,7 +5,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
-import androidx.test.core.app.ApplicationProvider;
+import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -16,7 +16,7 @@ public class AppIdentityTest {
     @Test
     public void permanentIdentityAndBackupPolicy() {
         // The target application, not the test APK: identity and permissions belong to it.
-        Context context = ApplicationProvider.getApplicationContext();
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         ApplicationInfo info = context.getApplicationInfo();
         assertEquals("com.medimart.app", context.getPackageName());
         assertEquals("MediMart", context.getPackageManager().getApplicationLabel(info).toString());
@@ -27,7 +27,7 @@ public class AppIdentityTest {
     @Test
     public void cameraIsOptionalAndNarrowlyUsed() {
         // The target application, not the test APK: identity and permissions belong to it.
-        Context context = ApplicationProvider.getApplicationContext();
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         int camera = context.checkSelfPermission(android.Manifest.permission.CAMERA);
         // Declared (grantable) rather than absent, but never granted without a runtime prompt.
         assertTrue(

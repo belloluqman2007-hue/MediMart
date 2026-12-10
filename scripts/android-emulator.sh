@@ -19,6 +19,10 @@ FAIL_MARKER="self-check failed"
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+# Pin ANDROID_AVD_HOME explicitly so `avdmanager` (Java `user.home`) and `emulator` (C++ `$ANDROID_AVD_HOME`
+# / `$ANDROID_SDK_HOME/avd` / `$HOME/.android/avd`) ALWAYS read and write the exact same AVD directory!
+export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+mkdir -p "$ANDROID_AVD_HOME"
 SDKMANAGER="$(command -v sdkmanager || echo "$SDK/cmdline-tools/latest/bin/sdkmanager")"
 AVDMANAGER="$(command -v avdmanager || echo "$SDK/cmdline-tools/latest/bin/avdmanager")"
 EMULATOR="$SDK/emulator/emulator"
@@ -119,13 +123,24 @@ fi
 
 step "Create the AVD"
 set +o pipefail
-echo no | timeout 180 "$AVDMANAGER" create avd -n "$AVD" -k "$IMAGE" --device pixel_5 --force > "$EVIDENCE/avdmanager.log" 2>&1
+echo no | timeout 180 "$AVDMANAGER" create avd -n "$AVD" -k "$IMAGE" -p "$ANDROID_AVD_HOME/${AVD}.avd" --device pixel_5 --force > "$EVIDENCE/avdmanager.log" 2>&1
 AVD_RC=$?
 set -o pipefail
 if [ "$AVD_RC" -ne 0 ]; then
-  fail "AVD creation failed" "avdmanager could not create ${AVD} (exit ${AVD_RC}). See $EVIDENCE/avdmanager.log."
+  fail "AVD creation failed" "avdmanager could not create ${AVD} (exit ${AVD_RC}): $(cat "$EVIDENCE/avdmanager.log" 2>/dev/null | tr '\n' ' ')"
 fi
-grep -E "hw.ramSize|image.sysdir" "$HOME/.android/avd/${AVD}.avd/config.ini" 2>/dev/null | head -4 || true
+# Ensure `${ANDROID_AVD_HOME}/${AVD}.ini` exists even if `avdmanager` wrote `.ini` under `$ANDROID_PREFS_ROOT/.android/avd`
+if [ ! -f "$ANDROID_AVD_HOME/${AVD}.ini" ]; then
+  FOUND_INI="$(find "$HOME" /root -maxdepth 4 -name "${AVD}.ini" 2>/dev/null | head -1 || true)"
+  if [ -n "$FOUND_INI" ]; then
+    cp "$FOUND_INI" "$ANDROID_AVD_HOME/${AVD}.ini"
+  else
+    printf 'avd.ini.encoding=UTF-8\npath=%s/%s.avd\npath.rel=avd/%s.avd\ntarget=android-%s\n' \
+      "$ANDROID_AVD_HOME" "$AVD" "$AVD" "$API_LEVEL" > "$ANDROID_AVD_HOME/${AVD}.ini"
+  fi
+fi
+echo "Registered AVDs visible to emulator: $("$EMULATOR" -list-avds 2>&1 | tr '\n' ' ')"
+grep -E "hw.ramSize|image.sysdir" "$ANDROID_AVD_HOME/${AVD}.avd/config.ini" 2>/dev/null | head -4 || true
 
 step "Boot the emulator (headless)"
 # Initialize the adb daemon BEFORE launching qemu so `adb start-server` never races qemu's initial
