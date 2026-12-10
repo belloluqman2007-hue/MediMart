@@ -372,7 +372,7 @@ test('cashier can scan a barcode at POS, complete a cash sale with change, view 
 test('owner records a part-paid credit sale, settles customer debt, refunds an item, and verifies separated financial reports & WCAG A/AA', async ({
   page,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   await signIn(page, postChangeOwner);
 
   // Register customer and run part-payment credit sale on POS

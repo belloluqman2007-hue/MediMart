@@ -59,13 +59,13 @@ export function AppShell() {
             items.push({
               tone: 'danger',
               text: `${stock.expiredBatchCount} expired batch${stock.expiredBatchCount === 1 ? '' : 'es'} must not be sold`,
-              to: '/inventory/batches?status=expired',
+              to: '/inventory/batches?filter=expired',
             });
           if (stock.nearExpiryBatchCount > 0)
             items.push({
               tone: 'warn',
               text: `${stock.nearExpiryBatchCount} batch${stock.nearExpiryBatchCount === 1 ? '' : 'es'} expire within ${stock.expiryAlertDays} days`,
-              to: '/inventory/batches?status=expiring',
+              to: '/inventory/batches?filter=expiring',
             });
           if (stock.lowStockCount > 0)
             items.push({

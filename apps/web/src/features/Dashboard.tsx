@@ -124,14 +124,14 @@ export function Dashboard() {
           tone: 'danger',
           title: `${inventoryData.expiredBatchCount} expired batch${inventoryData.expiredBatchCount === 1 ? '' : 'es'}`,
           detail: `${inventoryData.expiredUnits} units cannot be sold. Quarantine and write them off.`,
-          to: '/inventory/batches?status=expired',
+          to: '/inventory/batches?filter=expired',
         });
       if (inventoryData.nearExpiryBatchCount > 0)
         list.push({
           tone: 'warn',
           title: `${inventoryData.nearExpiryBatchCount} batch${inventoryData.nearExpiryBatchCount === 1 ? '' : 'es'} expiring within ${inventoryData.expiryAlertDays} days`,
           detail: `${inventoryData.nearExpiryUnits} units to prioritise or return to the supplier.`,
-          to: '/inventory/batches?status=expiring',
+          to: '/inventory/batches?filter=expiring',
         });
       if (inventoryData.lowStockCount > 0)
         list.push({

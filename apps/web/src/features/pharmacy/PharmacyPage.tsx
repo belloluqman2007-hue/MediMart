@@ -108,7 +108,7 @@ export function PharmacyPage() {
           <strong className="stat-value">{stock ? stock.totalActiveProducts : '—'}</strong>
           <span className="stat-caption">Active products across the whole catalogue</span>
         </Link>
-        <Link className="stat-card" to="/inventory/batches?status=expiring">
+        <Link className="stat-card" to="/inventory/batches?filter=expiring">
           <div className="stat-top">
             <span className="stat-icon amber">
               <CalendarClock size={18} />
@@ -122,7 +122,7 @@ export function PharmacyPage() {
               : 'Needs inventory access'}
           </span>
         </Link>
-        <Link className="stat-card" to="/inventory/batches?status=expired">
+        <Link className="stat-card" to="/inventory/batches?filter=expired">
           <div className="stat-top">
             <span className="stat-icon amber">
               <TriangleAlert size={18} />
