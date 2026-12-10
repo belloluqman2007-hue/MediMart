@@ -23,11 +23,10 @@ const config: CapacitorConfig = {
   android: {
     // The WebView origin is https://localhost; an http:// API on the LAN is mixed content.
     allowMixedContent: developmentHttp,
-    // Vite targets ES2022. The oldest WebView API the application actually uses is
-    // AbortSignal.timeout (Chromium 103, July 2022) plus crypto.randomUUID (92). 104 is therefore
-    // the honest floor: a phone with anything older gets the bundled explanation page instead of a
-    // half-working screen, and a phone that was already supported keeps working.
-    minWebViewVersion: 104,
+    // Vite targets chrome83 and `src/polyfills.ts` shims `crypto.randomUUID` + `AbortSignal.timeout`,
+    // so offline shop phones & Android 11 (API 30) devices with factory Chromium 83+ run cleanly,
+    // while anything older still gets the bundled non-destructive explanation page.
+    minWebViewVersion: 83,
   },
   /*
    * The SQLite plugin must stay in encryption mode. With `androidIsEncryption: false` the plugin

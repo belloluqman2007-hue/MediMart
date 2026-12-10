@@ -132,7 +132,7 @@ yes | timeout 1200 "$SDKMANAGER" --install "$IMAGE" "platform-tools" "emulator" 
 SDK_RC=$?
 set -o pipefail
 tail -10 "$EVIDENCE/sdkmanager.log" || true
-if [ "$SDK_RC" -ne 0 ] && [ ! -d "$SDK/system-images/android-${API_LEVEL}" ]; then
+if [ ! -d "$SDK/system-images/android-${API_LEVEL}" ]; then
   fail "System image unavailable" "sdkmanager could not install ${IMAGE} (exit ${SDK_RC}): $(tail -8 "$EVIDENCE/sdkmanager.log" 2>/dev/null | tr '\n' ' ')"
 fi
 [ "$(ls -A "$SDK" 2>/dev/null)" ] || fail "No Android SDK" "The Android SDK directory $SDK is empty."
