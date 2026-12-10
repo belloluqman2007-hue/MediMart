@@ -48,25 +48,36 @@ check_database() {
   local log="$EVIDENCE/logcat-${phase}.txt"
   "$ADB" logcat -d > "$log" || true
 
-  grep -E "MediMartStartup" "$log" | sed -n '1,20p' | tee "$EVIDENCE/startup-self-check-${phase}.txt"
-  grep -E "\[MediMart\] \[database\]" "$log" | sed -n '1,20p' | tee "$EVIDENCE/database-log-${phase}.txt"
+  # Wait up to 45s more if WebView / SQLCipher initialization is still in flight on swiftshader CPU.
+  local waited=0
+  while ! grep -q "\[MediMart\] \[database\] Encrypted database ready" "$log" && [ "$waited" -lt 45 ]; do
+    if grep -qE "MediMartStartup.*${FAIL_MARKER}|\[MediMart\].*(could not start|could not initialize|initialization failed)" "$log"; then
+      break
+    fi
+    sleep 5
+    waited=$((waited + 5))
+    "$ADB" logcat -d > "$log" || true
+  done
+
+  { grep -E "MediMartStartup" "$log" || true; } | sed -n '1,20p' | tee "$EVIDENCE/startup-self-check-${phase}.txt"
+  { grep -E "\[MediMart\]" "$log" || true; } | sed -n '1,20p' | tee "$EVIDENCE/database-log-${phase}.txt"
 
   if grep -q "MediMartStartup.*${FAIL_MARKER}" "$log"; then
-    fail "Native self-check failed (${phase})" "Android Keystore or SQLCipher failed on this device; see $EVIDENCE/startup-self-check-${phase}.txt."
+    fail "Native self-check failed (${phase})" "Android Keystore or SQLCipher failed on this device: $(grep -E "MediMartStartup" "$log" | tail -3 | tr '\n' ' ')"
   fi
   grep -q "MediMartStartup.*self-check ok" "$log" ||
-    fail "Native self-check missing (${phase})" "The app did not report its Keystore/SQLCipher self-check; see $log."
-  grep -q "\[MediMart\] \[database\] Encrypted database ready" "$log" ||
-    fail "Secure database did not initialize (${phase})" "No 'Encrypted database ready' diagnostic in logcat; see $EVIDENCE/database-log-${phase}.txt."
-  if grep -qE "\[MediMart\].*(could not initialize|initialization failed)" "$log"; then
-    fail "Secure database failed to initialize (${phase})" "The application reported a storage failure; see $EVIDENCE/database-log-${phase}.txt."
+    fail "Native self-check missing (${phase})" "No MediMartStartup self-check ok in logcat: $(grep -iE "medimart|capacitor|chromium|webview" "$log" | tail -8 | tr '\n' ' ')"
+  if grep -qE "\[MediMart\].*(could not start|could not initialize|initialization failed)" "$log"; then
+    fail "Secure database failed to initialize (${phase})" "Storage failure: $(grep -E "\[MediMart\]" "$log" | tail -5 | tr '\n' ' ')"
   fi
+  grep -q "\[MediMart\] \[database\] Encrypted database ready" "$log" ||
+    fail "Secure database did not initialize (${phase})" "No 'Encrypted database ready' in logcat. MediMart/WebView logs: $(grep -iE "\[MediMart\]|Capacitor|Console|chromium" "$log" | tail -10 | tr '\n' ' ')"
 
   local files
   files=$("$ADB" shell run-as "$PACKAGE" ls -l databases 2>/dev/null | tr -d '\r' || true)
   echo "$files" > "$EVIDENCE/databases-${phase}.txt"
   echo "$files" | grep -q "medimartSQLite.db" ||
-    fail "Database file missing (${phase})" "The encrypted database file is not in the app's private databases directory."
+    fail "Database file missing (${phase})" "databases dir contents: $(echo "$files" | tr '\n' ' ')"
   # Header check: a SQLCipher file must not start with the plaintext SQLite magic.
   local header
   header=$("$ADB" shell run-as "$PACKAGE" head -c 16 databases/medimartSQLite.db 2>/dev/null | tr -d '\0' || true)
@@ -121,8 +132,8 @@ yes | timeout 1200 "$SDKMANAGER" --install "$IMAGE" "platform-tools" "emulator" 
 SDK_RC=$?
 set -o pipefail
 tail -10 "$EVIDENCE/sdkmanager.log" || true
-if [ "$SDK_RC" -ne 0 ]; then
-  fail "System image unavailable" "sdkmanager could not install ${IMAGE} (exit ${SDK_RC}); see sdkmanager.log."
+if [ "$SDK_RC" -ne 0 ] && [ ! -d "$SDK/system-images/android-${API_LEVEL}" ]; then
+  fail "System image unavailable" "sdkmanager could not install ${IMAGE} (exit ${SDK_RC}): $(tail -8 "$EVIDENCE/sdkmanager.log" 2>/dev/null | tr '\n' ' ')"
 fi
 [ "$(ls -A "$SDK" 2>/dev/null)" ] || fail "No Android SDK" "The Android SDK directory $SDK is empty."
 
