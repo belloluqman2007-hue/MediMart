@@ -31,7 +31,9 @@ IMAGE="system-images;android-${API_LEVEL};google_apis;x86_64"
 AVD="medimart-api${API_LEVEL}"
 
 mkdir -p "$EVIDENCE"
-step() { echo; echo "===== $* ====="; }
+CURRENT_STEP="init"
+FAIL_REPORTED=0
+step() { CURRENT_STEP="$*"; echo; echo "===== $* ====="; }
 
 # Assert that the encrypted database really initialized and persisted on this device.
 #
@@ -92,6 +94,7 @@ cleanup() {
 trap cleanup EXIT
 
 fail() {
+  FAIL_REPORTED=1
   annotate "$1" "$2"
   echo "$2" >&2
   echo "----- emulator log tail -----" >&2
@@ -102,6 +105,8 @@ fail() {
 }
 
 step "Environment"
+CURRENT_STEP="Environment"
+trap 'rc=$?; if [ "$rc" -ne 0 ] && [ "${FAIL_REPORTED:-0}" != "1" ]; then annotate "Unexpected exit in ${CURRENT_STEP}" "Script exited with status ${rc} during step: ${CURRENT_STEP}"; fi; cleanup' EXIT
 uname -a
 ls -l /dev/kvm || fail "No KVM" "This runner does not expose /dev/kvm, so the emulator cannot start."
 "$SDKMANAGER" --version 2>&1 | head -3 || fail "No Android SDK" "sdkmanager was not found at $SDKMANAGER."
@@ -232,8 +237,14 @@ check_database restart
 
 if [ -n "$PAIRING_BASE" ]; then
   step "Pairing and offline synchronization from the device network path (${PAIRING_BASE})"
-  node --import=tsx scripts/test-android-pairing.ts "$PAIRING_BASE" 2>&1 | tee "$EVIDENCE/pairing-sync.txt" ||
-    fail "Pairing or synchronization failed" "The device pairing / offline sync contract failed; see pairing-sync.txt."
+  set +o pipefail
+  node --import=tsx scripts/test-android-pairing.ts "$PAIRING_BASE" > "$EVIDENCE/pairing-sync.txt" 2>&1
+  PAIR_RC=$?
+  set -o pipefail
+  cat "$EVIDENCE/pairing-sync.txt" || true
+  if [ "$PAIR_RC" -ne 0 ]; then
+    fail "Pairing or synchronization failed" "test-android-pairing failed (exit ${PAIR_RC}): $(tail -10 "$EVIDENCE/pairing-sync.txt" 2>/dev/null | tr '\n' ' ')"
+  fi
 fi
 
 step "PASSED: installed, launched and exercised on Android $(cat "$EVIDENCE/android-version.txt" 2>/dev/null || echo "$API_LEVEL")"

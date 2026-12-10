@@ -111,11 +111,9 @@ jobs:
       - name: Report harness problems as annotations
         if: steps.harness.outcome == 'failure'
         run: |
-          echo "::warning title=Instrumentation harness did not compile::The APK itself built and verified; only the on-device test harness failed. See the reported source line."
-          grep -E "^(e: |.*\.java:[0-9]+: error:|.*: error:|.*> Could not resolve)" gradle-build.log | head -3 | while IFS= read -r line; do
-            echo "::warning title=Harness compile error::${line//%/%%}"
-          done
-          tail -60 gradle-build.log
+          tail -40 gradle-build.log
+          err_line=$(grep -E "^(e: |.*\.java:[0-9]+: error:|.*: error:|.*> Could not )" gradle-build.log | head -1 | tr -d '\r' || true)
+          echo "::warning title=Instrumentation harness did not compile::${err_line:-See gradle-build.log}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -163,7 +161,7 @@ jobs:
       - name: Install and launch the APK in an emulator
         env:
           APK_PATH: apk/medimart-debug.apk
-        run: bash scripts/android-emulator.sh 30 evidence http://10.0.2.2:4191
+        run: bash scripts/android-emulator.sh 30 evidence http://127.0.0.1:4191
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
