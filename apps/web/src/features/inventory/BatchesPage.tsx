@@ -32,7 +32,8 @@ export function BatchesPage() {
   const { api, user, notify } = useApp();
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<(typeof filters)[number]['id']>(
-    (params.get('filter') as 'all' | 'expiring' | 'expired' | 'depleted') || 'all',
+    ((params.get('filter') ?? params.get('status')) as
+      'all' | 'expiring' | 'expired' | 'depleted') || 'all',
   );
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
