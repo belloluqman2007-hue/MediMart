@@ -80,9 +80,10 @@ annotate() {
 
 cleanup() {
   if [ -n "${EMULATOR_PID:-}" ]; then
-    kill "$EMULATOR_PID" 2>/dev/null || true
+    kill -9 "$EMULATOR_PID" 2>/dev/null || true
   fi
-  "$ADB" kill-server 2>/dev/null || true
+  timeout 10 "$ADB" kill-server 2>/dev/null || true
+  pkill -9 -f "qemu-system" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -92,7 +93,7 @@ fail() {
   echo "----- emulator log tail -----" >&2
   tail -60 "$EVIDENCE/emulator.log" 2>/dev/null >&2 || true
   echo "----- logcat tail -----" >&2
-  "$ADB" logcat -d 2>/dev/null | tail -80 >&2 || true
+  timeout 10 "$ADB" logcat -d 2>/dev/null | tail -80 >&2 || true
   exit 1
 }
 
@@ -102,50 +103,63 @@ ls -l /dev/kvm || fail "No KVM" "This runner does not expose /dev/kvm, so the em
 "$SDKMANAGER" --version 2>&1 | head -3 || fail "No Android SDK" "sdkmanager was not found at $SDKMANAGER."
 
 step "Install the API ${API_LEVEL} system image"
-# `sdkmanager --licenses` reads stdin and can sit forever when nothing is piped into it; bound it.
-timeout 300 sh -c "yes | \"$SDKMANAGER\" --licenses" > /dev/null 2>&1 || true
-# Every step here is bounded: an unbounded download must fail with a reason, not consume the job.
-if ! timeout 1500 "$SDKMANAGER" --install "$IMAGE" "platform-tools" "emulator" 2>&1 | tee "$EVIDENCE/sdkmanager.log" | tail -5; then
-  fail "System image unavailable" "sdkmanager could not install ${IMAGE} within 25 minutes."
+# `sdkmanager` prompts on stdin both for `--licenses` AND inside `--install` when a package brings
+# a previously-unaccepted Android SDK license. Pipe `yes` into BOTH so `--install` never blocks
+# waiting on closed stdin in headless CI!
+timeout 120 sh -c "yes | \"$SDKMANAGER\" --licenses" > /dev/null 2>&1 || true
+set +o pipefail
+yes | timeout 1200 "$SDKMANAGER" --install "$IMAGE" "platform-tools" "emulator" > "$EVIDENCE/sdkmanager.log" 2>&1
+SDK_RC=$?
+set -o pipefail
+tail -10 "$EVIDENCE/sdkmanager.log" || true
+if [ "$SDK_RC" -ne 0 ]; then
+  fail "System image unavailable" "sdkmanager could not install ${IMAGE} (exit ${SDK_RC}); see sdkmanager.log."
 fi
 [ "$(ls -A "$SDK" 2>/dev/null)" ] || fail "No Android SDK" "The Android SDK directory $SDK is empty."
 
 step "Create the AVD"
-timeout 300 sh -c "echo no | \"$AVDMANAGER\" create avd -n \"$AVD\" -k \"$IMAGE\" --device pixel_5 --force" > "$EVIDENCE/avdmanager.log" 2>&1 ||
-  fail "AVD creation failed" "avdmanager could not create ${AVD}. See $EVIDENCE/avdmanager.log."
+set +o pipefail
+echo no | timeout 180 "$AVDMANAGER" create avd -n "$AVD" -k "$IMAGE" --device pixel_5 --force > "$EVIDENCE/avdmanager.log" 2>&1
+AVD_RC=$?
+set -o pipefail
+if [ "$AVD_RC" -ne 0 ]; then
+  fail "AVD creation failed" "avdmanager could not create ${AVD} (exit ${AVD_RC}). See $EVIDENCE/avdmanager.log."
+fi
 grep -E "hw.ramSize|image.sysdir" "$HOME/.android/avd/${AVD}.avd/config.ini" 2>/dev/null | head -4 || true
 
 step "Boot the emulator (headless)"
-"$EMULATOR" -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot \
-  -gpu swiftshader_indirect -accel on -memory 3072 > "$EVIDENCE/emulator.log" 2>&1 &
-EMULATOR_PID=$!
+# Initialize the adb daemon BEFORE launching qemu so `adb start-server` never races qemu's initial
+# registration or inherits stdout/stderr descriptors.
 "$ADB" start-server > /dev/null 2>&1 || true
+"$EMULATOR" -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+  -gpu swiftshader_indirect -accel auto -memory 2048 < /dev/null > "$EVIDENCE/emulator.log" 2>&1 &
+EMULATOR_PID=$!
 # `adb wait-for-device` blocks forever when the emulator dies, which would silently burn the whole
 # job timeout. Poll with a bound instead and say what is happening while waiting.
 DEVICE_SEEN=""
-for i in $(seq 1 60); do
+for i in $(seq 1 36); do
   if [ -n "$("$ADB" devices | awk 'NR>1 && $2=="device"')" ]; then
     DEVICE_SEEN=1
     break
   fi
   if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-    fail "The emulator exited" "qemu exited before the device came online (exit code captured in emulator.log)."
+    fail "The emulator exited" "qemu exited before the device came online: $(tail -15 "$EVIDENCE/emulator.log" 2>/dev/null | tr '\n' ' ')"
   fi
   [ $((i % 6)) -eq 0 ] && echo "  waiting for the emulator to come online (${i}0s): $("$ADB" devices | tail -n +2 | tr '\n' ' ')"
   sleep 10
 done
-[ -n "$DEVICE_SEEN" ] || fail "Emulator did not start" "adb never saw a device within 10 minutes; see emulator.log."
+[ -n "$DEVICE_SEEN" ] || fail "Emulator did not start" "adb never saw a device within 6 minutes: $(tail -15 "$EVIDENCE/emulator.log" 2>/dev/null | tr '\n' ' ')"
 # Boot completed, not merely "device online": installing too early fails intermittently.
 BOOTED=""
-for i in $(seq 1 120); do
+for i in $(seq 1 60); do
   if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
     BOOTED=1
     break
   fi
   if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-    fail "The emulator exited while booting" "qemu exited before Android finished booting; see emulator.log."
+    fail "The emulator exited while booting" "qemu exited before Android finished booting: $(tail -15 "$EVIDENCE/emulator.log" 2>/dev/null | tr '\n' ' ')"
   fi
-  [ $((i % 12)) -eq 0 ] && echo "  booting Android ${API_LEVEL} (${i}0s elapsed, boot_completed=$( "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r'))"
+  [ $((i % 6)) -eq 0 ] && echo "  booting Android ${API_LEVEL} (${i}0s elapsed, boot_completed=$( "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r'))"
   sleep 10
 done
 [ -n "$BOOTED" ] || fail "Emulator did not finish booting" "sys.boot_completed never became 1 within 10 minutes."
