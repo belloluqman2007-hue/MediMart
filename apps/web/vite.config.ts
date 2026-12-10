@@ -42,7 +42,7 @@ export default defineConfig(({ mode, command }) => {
       },
     },
     build: {
-      target: 'es2022',
+      target: ['es2020', 'chrome83'],
       sourcemap: false,
       rolldownOptions: {
         output: {
