@@ -334,6 +334,22 @@ export const stockAdjustmentSchema = z
   );
 export type StockAdjustmentInput = z.infer<typeof stockAdjustmentSchema>;
 
+export const batchUpdateSchema = z
+  .strictObject({
+    manufacturerBatchNumber: codeSchema.optional(),
+    manufacturingDate: optionalBatchFields.manufacturingDate,
+    expiryDate: optionalBatchFields.expiryDate,
+    version: z.number().int().min(1),
+  })
+  .refine(
+    (value) =>
+      value.manufacturerBatchNumber !== undefined ||
+      value.manufacturingDate !== undefined ||
+      value.expiryDate !== undefined,
+    'Change at least one batch field.',
+  );
+export type BatchUpdateInput = z.infer<typeof batchUpdateSchema>;
+
 export const batchListQuerySchema = z
   .strictObject({
     search: z.string().trim().max(120).optional(),
@@ -449,6 +465,10 @@ export type BatchSummary = {
   id: string;
   productId: string;
   productName: string;
+  /** MediMart-generated stable identifier, distinct from the manufacturer lot number. */
+  systemBatchIdentifier: string;
+  /** Manufacturer's original lot number (legacy API alias: batchNumber). */
+  manufacturerBatchNumber: string;
   batchNumber: string;
   manufacturingDate: string | null;
   expiryDate: string | null;
@@ -460,6 +480,7 @@ export type BatchSummary = {
   status: 'active' | 'depleted' | 'expired' | 'expiring';
   recordedAt: string;
   createdBy: string | null;
+  version: number;
 };
 
 export type ProductDetail = ProductSummary & {
@@ -544,6 +565,20 @@ export type InventoryDashboard = {
     name: string;
     stockQuantity: number;
     reorderLevel: number;
+    baseUnitSymbol: string;
+  }>;
+  bestSellingProducts: Array<{
+    id: string;
+    name: string;
+    soldBaseQuantity: number;
+    salesRevenueKobo: number;
+    baseUnitSymbol: string;
+  }>;
+  slowMovingProducts: Array<{
+    id: string;
+    name: string;
+    soldBaseQuantity: number;
+    stockQuantity: number;
     baseUnitSymbol: string;
   }>;
 };

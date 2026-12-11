@@ -227,4 +227,19 @@ export const phase8Migrations: readonly Migration[] = [
         WHERE r.code='owner' AND p.code='permissions.manage'`,
     ],
   },
+  {
+    version: 15,
+    name: 'generated_batch_identifiers',
+    statements: [
+      // Keep the existing manufacturer lot in `batch_number`; add a separate MediMart-generated
+      // identifier without rebuilding the table or rewriting any stock history.
+      'ALTER TABLE product_batches ADD COLUMN system_batch_identifier TEXT',
+      "UPDATE product_batches SET system_batch_identifier = 'MMB-' || upper(id) WHERE system_batch_identifier IS NULL",
+      'CREATE UNIQUE INDEX idx_batches_system_identifier ON product_batches(system_batch_identifier)',
+      `CREATE TRIGGER product_batches_assign_system_identifier AFTER INSERT ON product_batches
+       WHEN NEW.system_batch_identifier IS NULL BEGIN
+         UPDATE product_batches SET system_batch_identifier='MMB-' || upper(NEW.id) WHERE id=NEW.id;
+       END`,
+    ],
+  },
 ];

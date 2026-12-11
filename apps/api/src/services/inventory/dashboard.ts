@@ -71,6 +71,43 @@ export async function inventoryDashboard(
   const products = await db.all<ProductRow>(
     `${productSelect} WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC, p.id DESC LIMIT 5`,
   );
+  const bestSelling = await db.all<{
+    id: string;
+    name: string;
+    sold_base_quantity: number;
+    sales_revenue_kobo: number;
+    base_unit_symbol: string;
+  }>(
+    `SELECT p.id,p.name,u.symbol AS base_unit_symbol,
+      SUM(si.base_quantity-si.quantity_refunded_base) AS sold_base_quantity,
+      SUM(si.net_total_kobo) AS sales_revenue_kobo
+     FROM sale_items si JOIN sales s ON s.id=si.sale_id
+     JOIN products p ON p.id=si.product_id JOIN units u ON u.id=p.base_unit_id
+     WHERE p.deleted_at IS NULL AND s.status IN ('completed','partially_refunded')
+       AND s.created_at >= datetime('now','-30 days')
+     GROUP BY p.id,p.name,u.symbol
+     ORDER BY sold_base_quantity DESC,p.name ASC LIMIT 5`,
+  );
+  const slowMoving = await db.all<{
+    id: string;
+    name: string;
+    sold_base_quantity: number;
+    stock_quantity: number;
+    base_unit_symbol: string;
+  }>(
+    `SELECT p.id,p.name,u.symbol AS base_unit_symbol,COALESCE(b.quantity,0) AS stock_quantity,
+       COALESCE(SUM(CASE WHEN s.id IS NOT NULL
+         THEN si.base_quantity-si.quantity_refunded_base ELSE 0 END),0) AS sold_base_quantity
+     FROM products p JOIN units u ON u.id=p.base_unit_id
+     JOIN stock_balances b ON b.product_id=p.id
+     LEFT JOIN sale_items si ON si.product_id=p.id
+     LEFT JOIN sales s ON s.id=si.sale_id AND s.status IN ('completed','partially_refunded')
+       AND s.created_at >= datetime('now','-30 days')
+     WHERE p.deleted_at IS NULL AND p.status='active' AND b.quantity>0
+     GROUP BY p.id,p.name,u.symbol,b.quantity
+     ORDER BY sold_base_quantity ASC,p.name ASC LIMIT 5`,
+  );
+
   const lowStock = await db.all<{
     id: string;
     name: string;
@@ -107,6 +144,20 @@ export async function inventoryDashboard(
       name: row.name,
       stockQuantity: Number(row.stock_quantity),
       reorderLevel: Number(row.reorder_level),
+      baseUnitSymbol: row.base_unit_symbol,
+    })),
+    bestSellingProducts: bestSelling.map((row) => ({
+      id: row.id,
+      name: row.name,
+      soldBaseQuantity: Number(row.sold_base_quantity),
+      salesRevenueKobo: Number(row.sales_revenue_kobo),
+      baseUnitSymbol: row.base_unit_symbol,
+    })),
+    slowMovingProducts: slowMoving.map((row) => ({
+      id: row.id,
+      name: row.name,
+      soldBaseQuantity: Number(row.sold_base_quantity),
+      stockQuantity: Number(row.stock_quantity),
       baseUnitSymbol: row.base_unit_symbol,
     })),
   };

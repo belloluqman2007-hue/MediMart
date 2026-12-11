@@ -2,6 +2,7 @@ import type { Database, SqlExecutor } from '@medimart/database';
 import { readSetting, writeSetting } from '@medimart/database';
 import type {
   BatchSummary,
+  BatchUpdateInput,
   FefoAllocation,
   MovementSummary,
   Paginated,
@@ -61,6 +62,7 @@ type BatchRow = {
   id: string;
   product_id: string;
   product_name: string;
+  system_batch_identifier: string;
   batch_number: string;
   manufacturing_date: string | null;
   expiry_date: string | null;
@@ -71,6 +73,7 @@ type BatchRow = {
   supplier_name: string | null;
   recorded_at: string;
   created_by: string | null;
+  version: number;
 };
 
 export function batchState(
@@ -91,6 +94,8 @@ function mapBatch(row: BatchRow, days: number): BatchSummary {
     id: row.id,
     productId: row.product_id,
     productName: row.product_name,
+    systemBatchIdentifier: row.system_batch_identifier,
+    manufacturerBatchNumber: row.batch_number,
     batchNumber: row.batch_number,
     manufacturingDate: row.manufacturing_date,
     expiryDate: row.expiry_date,
@@ -102,11 +107,12 @@ function mapBatch(row: BatchRow, days: number): BatchSummary {
     status: batchState(row, days),
     recordedAt: row.recorded_at,
     createdBy: row.created_by,
+    version: Number(row.version),
   };
 }
 
 const batchSelect = `
-  SELECT b.*, p.name AS product_name, s.name AS supplier_name
+  SELECT b.*, p.name AS product_name, p.is_expiry_tracked AS is_expiry_tracked, s.name AS supplier_name
   FROM product_batches b
   JOIN products p ON p.id = b.product_id
   LEFT JOIN suppliers s ON s.id = b.supplier_id`;
@@ -170,6 +176,90 @@ export async function listBatches(
     query.pageSize,
     Number(total),
   );
+}
+
+export async function updateBatch(
+  db: Database,
+  auth: AuthContext,
+  requestId: string,
+  batchId: string,
+  input: BatchUpdateInput,
+): Promise<BatchSummary> {
+  return db.transaction(async (tx) => {
+    await assertPermission(tx, auth, 'batches.manage');
+    const current = (
+      await tx.all<BatchRow & { is_expiry_tracked: number }>(`${batchSelect} WHERE b.id=?`, [
+        batchId,
+      ])
+    )[0];
+    if (!current) throw new ApiError(404, 'BATCH_NOT_FOUND', 'This batch does not exist.');
+    if (Number(current.version) !== input.version)
+      throw new ApiError(
+        409,
+        'BATCH_VERSION_CONFLICT',
+        'This batch changed. Refresh and try again.',
+      );
+
+    const manufacturerBatchNumber = input.manufacturerBatchNumber ?? current.batch_number;
+    if (manufacturerBatchNumber.toLowerCase() !== current.batch_number.toLowerCase()) {
+      const duplicate = await tx.all<{ id: string }>(
+        'SELECT id FROM product_batches WHERE product_id=? AND batch_number=? COLLATE NOCASE AND id<>?',
+        [current.product_id, manufacturerBatchNumber, batchId],
+      );
+      if (duplicate.length)
+        throw new ApiError(
+          409,
+          'BATCH_EXISTS',
+          'That manufacturer lot number is already used for this product.',
+        );
+    }
+    const manufacturingDate = input.manufacturingDate ?? current.manufacturing_date;
+    const expiryDate = input.expiryDate ?? current.expiry_date;
+    if (manufacturingDate && expiryDate && expiryDate < manufacturingDate)
+      throw new ApiError(400, 'EXPIRY_BEFORE_MANUFACTURE', 'Expiry cannot be before manufacture.');
+    if (current.is_expiry_tracked === 1 && Number(current.quantity_remaining) > 0 && !expiryDate)
+      throw new ApiError(
+        400,
+        'EXPIRY_REQUIRED',
+        'This product requires an expiry date while stock remains.',
+      );
+
+    const result = await tx.run(
+      `UPDATE product_batches SET batch_number=?,manufacturing_date=?,expiry_date=?,
+        updated_by=?,device_id=?,version=version+1,updated_at=? WHERE id=? AND version=?`,
+      [
+        manufacturerBatchNumber,
+        manufacturingDate,
+        expiryDate,
+        auth.user.id,
+        auth.deviceId,
+        new Date().toISOString(),
+        batchId,
+        input.version,
+      ],
+    );
+    if (result.changes !== 1)
+      throw new ApiError(
+        409,
+        'BATCH_VERSION_CONFLICT',
+        'This batch changed. Refresh and try again.',
+      );
+    await audit(tx, {
+      action: 'batch.updated',
+      actorId: auth.user.id,
+      deviceId: auth.deviceId,
+      requestId,
+      entityType: 'product_batch',
+      entityId: batchId,
+      metadata: {
+        manufacturerBatchNumberChanged: manufacturerBatchNumber !== current.batch_number,
+        manufacturingDateChanged: manufacturingDate !== current.manufacturing_date,
+        expiryDateChanged: expiryDate !== current.expiry_date,
+      },
+    });
+    const updated = (await tx.all<BatchRow>(`${batchSelect} WHERE b.id=?`, [batchId]))[0]!;
+    return mapBatch(updated, await expiryAlertDays(tx));
+  });
 }
 
 type MovementContext = { auth: AuthContext; requestId: string };
@@ -491,6 +581,7 @@ export async function receiveStock(
         'This product tracks expiry, so an expiry date is required.',
       );
     let batchId: string | null = null;
+    let systemBatchIdentifier: string | null = null;
     const cost = baseUnitCostKobo(input.unitCostKobo, baseQuantity, input.quantity);
     if (product.is_expiry_tracked === 1 || input.batchNumber) {
       if (!input.batchNumber)
@@ -506,13 +597,15 @@ export async function receiveStock(
           'A batch with this number already exists for the product. Use a stock correction instead.',
         );
       batchId = crypto.randomUUID();
+      systemBatchIdentifier = `MMB-${crypto.randomUUID().toUpperCase()}`;
       await tx.run(
-        `INSERT INTO product_batches (id,product_id,batch_number,manufacturing_date,expiry_date,quantity_received,quantity_remaining,purchase_cost_kobo,supplier_id,created_by,updated_by,device_id)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO product_batches (id,product_id,batch_number,system_batch_identifier,manufacturing_date,expiry_date,quantity_received,quantity_remaining,purchase_cost_kobo,supplier_id,created_by,updated_by,device_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [
           batchId,
           product.id,
           input.batchNumber,
+          systemBatchIdentifier,
           manufacturingDate,
           expiryDate,
           0,
@@ -549,6 +642,7 @@ export async function receiveStock(
     );
     return {
       movement: result.movement,
+      systemBatchIdentifier,
       product: mapProduct(await loadProduct(tx, product.id)),
     };
   });

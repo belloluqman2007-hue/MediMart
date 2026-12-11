@@ -15,6 +15,7 @@ import { ErrorBlock, Field, LoadingBlock } from './shared';
 
 type Receipt = {
   movement: { id: string; quantity: number; newBalance: number; batchNumber: string | null };
+  systemBatchIdentifier: string | null;
   product: { id: string; name: string; stockQuantity: number; baseUnitSymbol: string };
 };
 
@@ -261,9 +262,11 @@ export function StockReceivePage() {
             <h2>Batch and expiry</h2>
             <div className="form-two-columns">
               <Field
-                label="Batch number"
+                label="Manufacturer batch number"
                 hint={
-                  detail?.isExpiryTracked ? 'Required for expiry-tracked products.' : 'Optional'
+                  detail?.isExpiryTracked
+                    ? 'Manufacturer lot code. MediMart also assigns a separate batch ID.'
+                    : 'Manufacturer lot code (optional). MediMart assigns a separate batch ID.'
                 }
               >
                 <input
@@ -339,8 +342,8 @@ export function StockReceivePage() {
               </p>
               <p className="muted small">
                 Ledger entry added {receipt.movement.quantity} ·{' '}
-                {receipt.movement.batchNumber
-                  ? `batch ${receipt.movement.batchNumber}`
+                {receipt.systemBatchIdentifier
+                  ? `MediMart batch ID ${receipt.systemBatchIdentifier}${receipt.movement.batchNumber ? ` · manufacturer lot ${receipt.movement.batchNumber}` : ''}`
                   : 'no batch'}
               </p>
               <Button variant="secondary" onClick={() => setReceipt(null)}>

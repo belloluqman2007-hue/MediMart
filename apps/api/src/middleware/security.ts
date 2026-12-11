@@ -46,7 +46,11 @@ export function originGuard(config: ApiConfig): RequestHandler {
       res.status(204).end();
       return;
     }
-    if (isUnsafe(req.method) && !req.is('application/json'))
+    const isProductExcelUpload =
+      req.method === 'POST' &&
+      req.path === '/products/import/xlsx' &&
+      req.is('multipart/form-data');
+    if (isUnsafe(req.method) && !req.is('application/json') && !isProductExcelUpload)
       throw new ApiError(415, 'JSON_REQUIRED', 'Use application/json for API requests.');
     next();
   };

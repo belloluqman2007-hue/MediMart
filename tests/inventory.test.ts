@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import * as XLSX from '@e965/xlsx';
+import { parseCsv } from '../apps/web/src/features/inventory/lib';
 import { migrate, migrations, type Database } from '@medimart/database';
 import { openNodeDatabase } from '@medimart/database/node';
 import { createApp } from '../apps/api/src/app';
@@ -351,6 +353,35 @@ describe('product management', () => {
     expect(byCategory.body.total).toBe(1);
   });
 
+  it('safely archives products only after stock is zero and preserves related history', async () => {
+    const product = await createProduct({ name: 'Archive Test Product' });
+    const stocked = await receive(product.id, { quantity: 1, batchNumber: 'ARCHIVE-LOT' });
+    expect(stocked.status).toBe(201);
+    const blocked = await auth(owner, ownerSession).delete(`/api/products/${product.id}`);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('PRODUCT_HAS_STOCK');
+
+    await auth(owner, ownerSession).post('/api/stock/adjust', {
+      productId: product.id,
+      batchId: stocked.body.movement.batchId,
+      movementType: 'adjustment_decrease',
+      quantity: 10,
+      unitId: await unit('tablet'),
+      reason: 'Archive after emptying test stock',
+    });
+    const archived = await auth(owner, ownerSession).delete(`/api/products/${product.id}`);
+    expect(archived.status).toBe(204);
+    expect(
+      await db.all('SELECT id FROM products WHERE id=? AND deleted_at IS NOT NULL', [product.id]),
+    ).toHaveLength(1);
+    expect(
+      await db.all('SELECT id FROM product_batches WHERE product_id=?', [product.id]),
+    ).toHaveLength(1);
+    expect(
+      await db.all('SELECT id FROM stock_movements WHERE product_id=?', [product.id]),
+    ).toHaveLength(2);
+  });
+
   it('activates and deactivates products, auditing each change', async () => {
     const product = await createProduct();
     const off = await auth(owner, ownerSession).post(`/api/products/${product.id}/deactivate`);
@@ -475,6 +506,43 @@ describe('batches, expiry, and receiving', () => {
     expect(batch.quantity_remaining).toBe(20);
     // ₦500.00 per pack ÷ 10 tablets = ₦50.00 per tablet = 5,000 kobo
     expect(batch.purchase_cost_kobo).toBe(5_000);
+    expect(response.body.systemBatchIdentifier).toBe(batch.system_batch_identifier);
+    expect(batch.system_batch_identifier).toMatch(/^MMB-[0-9A-F-]{36}$/);
+    expect(batch.system_batch_identifier).not.toBe('LOT-001');
+  });
+
+  it('edits batch manufacturer and date metadata without changing its generated identifier or stock', async () => {
+    const product = await createProduct();
+    const received = await receive(product.id, {
+      quantity: 2,
+      batchNumber: 'LOT-EDIT-1',
+      manufacturingDate: future(-30),
+      expiryDate: future(180),
+    });
+    expect(received.status).toBe(201);
+    const batchId = received.body.movement.batchId as string;
+    const before = (await owner.get(`/api/products/${product.id}/batches`)).body.batches[0];
+    const updated = await auth(owner, ownerSession).put(`/api/batches/${batchId}`, {
+      manufacturerBatchNumber: 'LOT-EDIT-2',
+      manufacturingDate: future(-20),
+      expiryDate: future(220),
+      version: before.version,
+    });
+    expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+    expect(updated.body).toMatchObject({
+      id: batchId,
+      systemBatchIdentifier: received.body.systemBatchIdentifier,
+      manufacturerBatchNumber: 'LOT-EDIT-2',
+      quantityReceived: 20,
+      quantityRemaining: 20,
+      version: before.version + 1,
+    });
+    const stale = await auth(owner, ownerSession).put(`/api/batches/${batchId}`, {
+      expiryDate: future(240),
+      version: before.version,
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.code).toBe('BATCH_VERSION_CONFLICT');
   });
 
   it('requires expiry dates for expiry-tracked products and rejects past dates', async () => {
@@ -819,6 +887,37 @@ describe('dashboard, reporting, and reconciliation', () => {
     expect(dashboard.body.lowStockCount).toBe(1);
     expect(dashboard.body.recentMovements).toHaveLength(1);
     expect(dashboard.body.recentlyAddedProducts).toHaveLength(1);
+  });
+
+  it('reports best-selling and slow-moving products from recent sales and live stock', async () => {
+    const bestSeller = await createProduct({ name: 'Dashboard Best Seller' });
+    const slowMover = await createProduct({ name: 'Dashboard Slow Mover' });
+    await receive(bestSeller.id, { quantity: 1, batchNumber: 'DASH-SELL-1' });
+    await receive(slowMover.id, { quantity: 1, batchNumber: 'DASH-SLOW-1' });
+    const sale = await auth(owner, ownerSession).post('/api/sales', {
+      operationId: crypto.randomUUID(),
+      items: [
+        {
+          productId: bestSeller.id,
+          unitId: await unit('tablet'),
+          quantity: 2,
+          lineDiscountKobo: 0,
+        },
+      ],
+      payments: [{ method: 'cash', amountKobo: 20_000 }],
+    });
+    expect(sale.status, JSON.stringify(sale.body)).toBe(201);
+    const dashboard = await auth(owner, ownerSession).get('/api/inventory/dashboard');
+    expect(dashboard.body.bestSellingProducts[0]).toMatchObject({
+      id: bestSeller.id,
+      soldBaseQuantity: 2,
+      salesRevenueKobo: 20_000,
+    });
+    expect(dashboard.body.slowMovingProducts[0]).toMatchObject({
+      id: slowMover.id,
+      soldBaseQuantity: 0,
+      stockQuantity: 10,
+    });
   });
 
   it('reconciles cached balances against the ledger and detects drift', async () => {
@@ -1522,6 +1621,237 @@ describe('bulk product import', () => {
     expect(denied.body.error.code).toBe('PERMISSION_DENIED');
     const deniedHistory = await cashier.get('/api/products/import/runs');
     expect(deniedHistory.status).toBe(403);
+  });
+});
+
+describe('Excel product import and product exports', () => {
+  const workbookFile = async (headers: string[], rows: (string | number)[][]) => {
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Products');
+    return Buffer.from(XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' }));
+  };
+  const uploadExcel = (file: Buffer, fields: Record<string, string> = { preview: 'true' }) => {
+    let call = owner
+      .post('/api/products/import/xlsx')
+      .set('X-CSRF-Token', ownerSession.csrfToken!)
+      .attach('file', file, {
+        filename: 'supplier.xlsx',
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+    for (const [key, value] of Object.entries(fields)) call = call.field(key, value);
+    return call;
+  };
+  const downloadExcel = (query: string) =>
+    owner
+      .get(`/api/products/export?format=xlsx${query}`)
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+
+  it('rejects unknown XLSX category and unit references instead of silently defaulting them', async () => {
+    const stamp = `xlsx-reference-${Date.now()}`;
+    const file = await workbookFile(
+      ['name', 'category', 'baseUnit'],
+      [[`Unknown refs ${stamp}`, 'Category that does not exist', 'unit that does not exist']],
+    );
+    const response = await uploadExcel(file);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.errorCount).toBe(1);
+    expect(response.body.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'category', severity: 'error' }),
+        expect.objectContaining({ field: 'baseUnit', severity: 'error' }),
+      ]),
+    );
+    expect(
+      await db.all('SELECT id FROM products WHERE name=?', [`Unknown refs ${stamp}`]),
+    ).toHaveLength(0);
+  });
+
+  it('validates, previews, applies and safely re-imports a server-parsed XLSX workbook', async () => {
+    const stamp = `xlsx-${Date.now()}`;
+    const file = await workbookFile(
+      [
+        'name',
+        'genericName',
+        'sku',
+        'productType',
+        'category',
+        'dosageForm',
+        'strength',
+        'packSize',
+        'purchaseCostKobo',
+        'sellingPriceKobo',
+        'baseUnit',
+      ],
+      [
+        [
+          `Paracetamol ${stamp}`,
+          '=HYPERLINK("https://invalid.test","x")',
+          `SKU-${stamp}`,
+          'medicine',
+          'Analgesics',
+          'tablet',
+          '500 mg',
+          10,
+          50,
+          100,
+          'tablet',
+        ],
+      ],
+    );
+    const preview = await uploadExcel(file);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body).toMatchObject({
+      preview: true,
+      totalRows: 1,
+      createCount: 1,
+      errorCount: 0,
+    });
+    const applied = await uploadExcel(file, { preview: 'false', idempotencyKey: `apply-${stamp}` });
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    expect(applied.body).toMatchObject({ preview: false, createCount: 1, errorCount: 0 });
+    const importedProduct = (
+      await db.all<{ id: string }>('SELECT id FROM products WHERE sku=?', [`SKU-${stamp}`])
+    )[0]!;
+    const received = await receive(importedProduct.id, {
+      quantity: 2,
+      unitId: await unit('tablet'),
+      unitCostKobo: 75,
+      batchNumber: 'MFR-LOT-77',
+    });
+    expect(received.status, JSON.stringify(received.body)).toBe(201);
+
+    const exported = await downloadExcel(`&search=${encodeURIComponent(stamp)}`);
+    expect(exported.status).toBe(200);
+    expect(exported.headers['content-type']).toContain('spreadsheetml.sheet');
+    const exportBuffer = Buffer.alloc((exported.body as Buffer).length);
+    Buffer.from(exported.body as Uint8Array).copy(exportBuffer);
+    const resultBook = XLSX.read(exportBuffer, { type: 'buffer' });
+    expect(resultBook.SheetNames).toEqual(['Products', 'Inventory', 'Batches']);
+    const productsSheet = resultBook.Sheets.Products!;
+    expect(productsSheet.A1?.v).toBe('name');
+    expect(productsSheet.A2?.v).toBe(`Paracetamol ${stamp}`);
+    expect(productsSheet.B2?.v).toBe('\'=HYPERLINK("https://invalid.test","x")');
+    const inventorySheet = resultBook.Sheets.Inventory!;
+    expect(inventorySheet.C2?.v).toBe(2);
+    expect(inventorySheet.D2?.v).toBe('Tablet');
+    const batchesSheet = resultBook.Sheets.Batches!;
+    expect(batchesSheet.A1?.v).toBe('batchId');
+    expect(batchesSheet.B1?.v).toBe('systemBatchIdentifier');
+    expect(batchesSheet.E1?.v).toBe('manufacturerBatchNumber');
+    const systemBatchId = batchesSheet.B2?.v;
+    const manufacturerBatchNumber = batchesSheet.E2?.v;
+    expect(String(systemBatchId)).toMatch(/^MMB-[0-9A-F-]{36}$/);
+    expect(systemBatchId).not.toBe(manufacturerBatchNumber);
+    expect(manufacturerBatchNumber).toBe('MFR-LOT-77');
+
+    const category = (
+      await db.all<{ category_id: string }>('SELECT category_id FROM products WHERE id=?', [
+        importedProduct.id,
+      ])
+    )[0]!;
+    const categoryExport = await downloadExcel(`&categoryId=${category.category_id}`);
+    expect(categoryExport.status).toBe(200);
+    const categoryBook = XLSX.read(Buffer.from(categoryExport.body as Uint8Array), {
+      type: 'buffer',
+    });
+    const categoryRows = XLSX.utils.sheet_to_json(categoryBook.Sheets.Products!, { defval: '' });
+    expect(categoryRows).toHaveLength(1);
+    expect(categoryRows[0]).toMatchObject({ name: `Paracetamol ${stamp}` });
+
+    const allExport = await downloadExcel('');
+    expect(allExport.status).toBe(200);
+    const allBook = XLSX.read(Buffer.from(allExport.body as Uint8Array), { type: 'buffer' });
+    expect(allBook.SheetNames).toEqual(['Products', 'Inventory', 'Batches']);
+    expect(XLSX.utils.sheet_to_json(allBook.Sheets.Products!, { defval: '' })).toHaveLength(1);
+
+    const reimport = await uploadExcel(exportBuffer, { preview: 'true' });
+    expect(reimport.status, JSON.stringify(reimport.body)).toBe(200);
+    expect(reimport.body).toMatchObject({ totalRows: 1, skipCount: 1, createCount: 0 });
+  });
+
+  it('rejects unknown or duplicate Excel headings and malformed workbooks before writing', async () => {
+    const unknown = await workbookFile(['name', 'mysteryColumn'], [['Test medicine', 'x']]);
+    const badHeaders = await uploadExcel(unknown);
+    expect(badHeaders.status).toBe(400);
+    expect(badHeaders.body.error.code).toBe('INVALID_XLSX_COLUMNS');
+
+    const repeated = await workbookFile(['name', 'Name'], [['Test medicine', 'Duplicate']]);
+    const duplicateHeaders = await uploadExcel(repeated);
+    expect(duplicateHeaders.status).toBe(400);
+    expect(duplicateHeaders.body.error.code).toBe('INVALID_XLSX_COLUMNS');
+
+    const malformed = await uploadExcel(Buffer.from('not a zip workbook'));
+    expect(malformed.status).toBe(400);
+    expect(malformed.body.error.code).toBe('INVALID_XLSX');
+
+    const oversizedBook = XLSX.utils.book_new();
+    const oversizedSheet = XLSX.utils.aoa_to_sheet([
+      ['name'],
+      ...Array.from({ length: 5_001 }, (_, row) => [`Product ${row}`]),
+    ]);
+    XLSX.utils.book_append_sheet(oversizedBook, oversizedSheet, 'Products');
+    const oversized = await uploadExcel(
+      Buffer.from(XLSX.write(oversizedBook, { bookType: 'xlsx', type: 'buffer' })),
+    );
+    expect(oversized.status).toBe(413);
+    expect(oversized.body.error.code).toBe('IMPORT_ROW_LIMIT');
+  });
+
+  it('exports filtered CSV that the existing CSV parser can preview again', async () => {
+    const product = await createProduct({
+      name: 'CSV Roundtrip Pharmacy Item',
+      genericName: '=HYPERLINK("https://invalid.test","x")',
+    });
+    const response = await auth(owner, ownerSession).get(
+      '/api/products/export?format=csv&search=CSV%20Roundtrip',
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('text/csv');
+    const parsed = parseCsv(response.text);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0]).toMatchObject({
+      name: product.name,
+      genericName: '\'=HYPERLINK("https://invalid.test","x")',
+    });
+    const preview = await auth(owner, ownerSession).post('/api/products/import', {
+      rows: parsed.rows,
+      preview: true,
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({ skipCount: 1, createCount: 0, errorCount: 0 });
+  });
+
+  it('blocks duplicate products listed twice in one file rather than creating duplicate records', async () => {
+    const duplicateRow = {
+      name: 'Repeated Incoming Medicine',
+      sku: 'REPEATED-INCOMING',
+      productType: 'medicine',
+      purchaseCostKobo: '10.00',
+      sellingPriceKobo: '20.00',
+      baseUnit: 'tablet',
+    };
+    const preview = await auth(owner, ownerSession).post('/api/products/import', {
+      rows: [duplicateRow, { ...duplicateRow }],
+      preview: true,
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({ createCount: 1, errorCount: 1, blocked: false });
+    expect(preview.body.issues[0].message).toContain('duplicates spreadsheet row 2');
+    const attempt = await auth(owner, ownerSession).post('/api/products/import', {
+      rows: [duplicateRow, { ...duplicateRow }],
+      preview: false,
+    });
+    expect(attempt.status).toBe(400);
+    expect(await db.all('SELECT id FROM products WHERE sku=?', ['REPEATED-INCOMING'])).toHaveLength(
+      0,
+    );
   });
 });
 

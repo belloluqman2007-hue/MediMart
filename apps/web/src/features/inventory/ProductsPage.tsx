@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Boxes, PackagePlus, Plus, Upload } from 'lucide-react';
+import { Boxes, Download, FileSpreadsheet, PackagePlus, Plus, Upload } from 'lucide-react';
 import {
   hasPermission,
   productTypeLabels,
@@ -33,6 +33,8 @@ export function ProductsPage() {
   const [sort, setSort] = useState(params.get('sort') ?? 'createdAt');
   const [order, setOrder] = useState(params.get('order') ?? 'desc');
   const [page, setPage] = useState(Number(params.get('page') ?? 1));
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const canCreate = Boolean(user && hasPermission(user.permissions, 'products.create'));
   const canReceive = Boolean(user && hasPermission(user.permissions, 'stock.receive'));
   const canImport = Boolean(user && hasPermission(user.permissions, 'products.import'));
@@ -98,6 +100,27 @@ export function ProductsPage() {
     setOrder('desc');
     setPage(1);
   };
+  const exportList = async (format: 'csv' | 'xlsx') => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const { blob, fileName } = await api.download(
+        `/api/products/export${buildQuery({ format, search: debounced, type, status, stock, categoryId })}`,
+      );
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (problem) {
+      setExportError(
+        problem instanceof Error ? problem.message : 'The export could not be created.',
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
   return (
     <>
       <PageHeading
@@ -106,6 +129,22 @@ export function ProductsPage() {
         description="Every medicine, drink, snack, and household item you sell."
         action={
           <>
+            <Button
+              variant="secondary"
+              busy={exporting}
+              disabled={exporting}
+              onClick={() => void exportList('csv')}
+            >
+              <Download size={16} /> Export filtered CSV
+            </Button>
+            <Button
+              variant="secondary"
+              busy={exporting}
+              disabled={exporting}
+              onClick={() => void exportList('xlsx')}
+            >
+              <FileSpreadsheet size={16} /> Export filtered Excel
+            </Button>
             {canReceive && (
               <Link to="/inventory/receive" className="button button-secondary">
                 <PackagePlus size={16} /> Receive stock
@@ -124,6 +163,11 @@ export function ProductsPage() {
           </>
         }
       />
+      {exportError && <ErrorBlock message={exportError} />}
+      <p className="muted small">
+        Exports use the current product filters. Reset filters to export the full catalogue; Excel
+        also includes Inventory and Batches worksheets.
+      </p>
       <section className="card inventory-card">
         <div className="inventory-filters">
           <SearchField

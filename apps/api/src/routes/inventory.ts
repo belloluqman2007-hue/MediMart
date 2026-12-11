@@ -1,27 +1,35 @@
 import type { Express, RequestHandler } from 'express';
 import { z } from 'zod';
+import multer from 'multer';
+import { unlink } from 'node:fs/promises';
+import { basename } from 'node:path';
 import type { Database } from '@medimart/database';
 import {
   batchListQuerySchema,
+  batchUpdateSchema,
   categoryInputSchema,
   fefoQuerySchema,
   inventorySettingsSchema,
   movementListQuerySchema,
   productImportRequestSchema,
   productInputSchema,
+  productTypes,
+  productStatuses,
+  uuidSchema,
   productListQuerySchema,
   stockAdjustmentSchema,
   stockReceiveSchema,
   supplierInputSchema,
   supplierListQuerySchema,
   unitInputSchema,
-  uuidSchema,
 } from '@medimart/shared';
 import { requireAuth, requirePermission } from '../middleware/security';
+import { ApiError } from '../errors';
 import { audit } from '../services/audit';
 import type { AuthService } from '../services/auth';
 import {
   createProduct,
+  deleteProduct,
   getProductDetail,
   listProducts,
   listUnits,
@@ -48,6 +56,7 @@ import {
   fefoAllocation,
   getMovement,
   listBatches,
+  updateBatch,
   listMovements,
   reconciliation,
   receiveStock,
@@ -55,6 +64,44 @@ import {
 } from '../services/inventory/stock';
 import { inventoryDashboard } from '../services/inventory/dashboard';
 import { importProducts, listImportRuns, rebuildSearchText } from '../services/inventory/import';
+import {
+  exportProductsCsv,
+  exportProductsXlsx,
+  readProductXlsx,
+  MAX_IMPORT_BYTES,
+  XLSX_MIME,
+} from '../services/inventory/spreadsheets';
+
+const xlsxUpload = multer({
+  dest: '/tmp/medimart-xlsx-imports',
+  limits: { fileSize: MAX_IMPORT_BYTES, files: 1, fields: 3, parts: 4 },
+  fileFilter: (_req, file, callback) => {
+    if (!file.originalname.toLowerCase().endsWith('.xlsx'))
+      callback(new ApiError(400, 'INVALID_FILE_TYPE', 'Upload an .xlsx workbook.'));
+    else callback(null, true);
+  },
+});
+
+const productExportQuerySchema = z.strictObject({
+  format: z.enum(['xlsx', 'csv']).default('xlsx'),
+  search: z.string().trim().max(120).optional(),
+  type: z.enum(productTypes).optional(),
+  status: z.enum(productStatuses).optional(),
+  categoryId: uuidSchema.optional(),
+  stock: z.enum(['low', 'out', 'in']).optional(),
+});
+
+const xlsxImportFieldsSchema = z.strictObject({
+  preview: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+  updateExisting: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
+});
 
 const meta = (req: Parameters<RequestHandler>[0]) => ({
   auth: req.auth!,
@@ -103,6 +150,21 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
   app.get('/api/products', ...guard('inventory.view'), async (req, res) => {
     res.json(await listProducts(db, productListQuerySchema.parse(req.query)));
   });
+  app.get('/api/products/export', ...guard('inventory.view'), async (req, res) => {
+    const { format, ...filter } = productExportQuerySchema.parse(req.query);
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (format === 'csv') {
+      const csv = await exportProductsCsv(db, filter);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="medimart-products-${stamp}.csv"`);
+      res.send(`\uFEFF${csv}`);
+      return;
+    }
+    const workbook = await exportProductsXlsx(db, filter);
+    res.setHeader('Content-Type', XLSX_MIME);
+    res.setHeader('Content-Disposition', `attachment; filename="medimart-products-${stamp}.xlsx"`);
+    res.status(200).end(Buffer.from(workbook));
+  });
   app.post('/api/products', ...guard('products.create'), async (req, res) => {
     const input = productInputSchema.parse(req.body);
     const { auth: context, requestId } = meta(req);
@@ -115,6 +177,11 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
     const input = productInputSchema.parse(req.body);
     const { auth: context, requestId } = meta(req);
     res.json(await updateProduct(db, context, requestId, uuidSchema.parse(req.params.id), input));
+  });
+  app.delete('/api/products/:id', ...guard('products.deactivate'), async (req, res) => {
+    const { auth: context, requestId } = meta(req);
+    await deleteProduct(db, context, requestId, uuidSchema.parse(req.params.id));
+    res.status(204).end();
   });
   for (const status of ['active', 'inactive'] as const) {
     app.post(
@@ -137,6 +204,28 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
     const { auth: context, requestId } = meta(req);
     res.json(await importProducts(db, context, requestId, input));
   });
+  app.post(
+    '/api/products/import/xlsx',
+    ...guard('products.import'),
+    xlsxUpload.single('file'),
+    async (req, res) => {
+      if (!req.file) throw new ApiError(400, 'FILE_REQUIRED', 'Choose an .xlsx file to import.');
+      try {
+        const fields = xlsxImportFieldsSchema.parse(req.body);
+        const rows = await readProductXlsx(req.file.path);
+        const { auth: context, requestId } = meta(req);
+        const report = await importProducts(db, context, requestId, {
+          rows,
+          ...fields,
+          strictReferences: true,
+          fileName: basename(req.file.originalname).slice(0, 160),
+        });
+        res.json(report);
+      } finally {
+        await unlink(req.file.path).catch(() => undefined);
+      }
+    },
+  );
   app.get('/api/products/import/runs', ...guard('products.import'), async (_req, res) => {
     res.json({ runs: await listImportRuns(db) });
   });
@@ -227,6 +316,11 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
   // --- Batches -------------------------------------------------------------------
   app.get('/api/batches', ...guard('batches.view'), async (req, res) => {
     res.json(await listBatches(db, batchListQuerySchema.parse(req.query)));
+  });
+  app.put('/api/batches/:id', ...guard('batches.manage'), async (req, res) => {
+    const input = batchUpdateSchema.parse(req.body);
+    const { auth: context, requestId } = meta(req);
+    res.json(await updateBatch(db, context, requestId, uuidSchema.parse(req.params.id), input));
   });
 
   // --- Stock ledger ---------------------------------------------------------------

@@ -7389,7 +7389,15 @@ textarea:focus-visible {
   color: var(--green-dark);
 }
 .import-drop {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
   padding: 0 21px 18px;
+}
+@media (max-width: 640px) {
+  .import-drop {
+    grid-template-columns: 1fr;
+  }
 }
 .drop-target {
   display: flex;

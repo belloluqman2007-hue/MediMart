@@ -249,6 +249,63 @@ export function InventoryDashboard() {
             </section>
           </div>
 
+          <div className="dashboard-middle">
+            <section className="card inventory-card">
+              <div className="card-heading">
+                <div>
+                  <h2>Best selling · 30 days</h2>
+                  <p>Units sold, excluding refunded quantities.</p>
+                </div>
+              </div>
+              {data.bestSellingProducts.length ? (
+                <ul className="inventory-list">
+                  {data.bestSellingProducts.map((item) => (
+                    <li key={item.id}>
+                      <Link to={`/inventory/products/${item.id}`}>
+                        <span>
+                          <strong>{item.name}</strong>
+                          <small>{formatMoney(item.salesRevenueKobo)} net sales</small>
+                        </span>
+                        <span className="muted small">
+                          {item.soldBaseQuantity} {item.baseUnitSymbol}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="empty-small">Sales rankings will appear after completed sales.</div>
+              )}
+            </section>
+            <section className="card inventory-card">
+              <div className="card-heading">
+                <div>
+                  <h2>Slow moving · 30 days</h2>
+                  <p>In-stock active products with the fewest non-refunded units sold.</p>
+                </div>
+              </div>
+              {data.slowMovingProducts.length ? (
+                <ul className="inventory-list">
+                  {data.slowMovingProducts.map((item) => (
+                    <li key={item.id}>
+                      <Link to={`/inventory/products/${item.id}`}>
+                        <span>
+                          <strong>{item.name}</strong>
+                          <small>
+                            {item.soldBaseQuantity} sold · {item.stockQuantity} on hand
+                          </small>
+                        </span>
+                        <span className="muted small">{item.baseUnitSymbol}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="empty-small">Products with on-hand stock will appear here.</div>
+              )}
+            </section>
+          </div>
+
           <section className="card inventory-card">
             <div className="card-heading">
               <div>

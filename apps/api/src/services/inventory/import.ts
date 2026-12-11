@@ -199,6 +199,7 @@ async function resolveRow(
   spreadsheetRow: number,
   row: ProductImportRowInput,
   caches: { units: Map<string, string | null>; categories: Map<string, string | null> },
+  strictReferences = false,
 ): Promise<Resolution> {
   const issues: ProductImportIssue[] = [];
   const note = (field: string, message: string, severity: 'error' | 'warning' = 'error') =>
@@ -229,17 +230,21 @@ async function resolveRow(
   const baseUnitLabel = row.baseUnit || (productType === 'medicine' ? 'tablet' : 'piece');
   let baseUnitId = await resolveReference(tx, 'units', baseUnitLabel, caches.units);
   if (!baseUnitId) {
-    for (const fallback of DEFAULT_UNIT_FALLBACK) {
-      baseUnitId = await resolveReference(tx, 'units', fallback, caches.units);
-      if (baseUnitId) break;
+    if (strictReferences && row.baseUnit?.trim()) {
+      note('baseUnit', `Unit "${baseUnitLabel}" was not found. Choose an existing unit.`);
+    } else {
+      for (const fallback of DEFAULT_UNIT_FALLBACK) {
+        baseUnitId = await resolveReference(tx, 'units', fallback, caches.units);
+        if (baseUnitId) break;
+      }
+      if (baseUnitId)
+        note(
+          'baseUnit',
+          `Unit "${baseUnitLabel}" was not found; falling back to the default base unit.`,
+          'warning',
+        );
+      else note('baseUnit', 'No base unit is available. Add a unit before importing.');
     }
-    if (baseUnitId)
-      note(
-        'baseUnit',
-        `Unit "${baseUnitLabel}" was not found; falling back to the default base unit.`,
-        'warning',
-      );
-    else note('baseUnit', 'No base unit is available. Add a unit before importing.');
   }
 
   const categoryId = row.category
@@ -248,8 +253,10 @@ async function resolveRow(
   if (row.category && !categoryId)
     note(
       'category',
-      `Category "${row.category}" was not found; the product will be uncategorised.`,
-      'warning',
+      strictReferences
+        ? `Category "${row.category}" was not found. Choose an existing category.`
+        : `Category "${row.category}" was not found; the product will be uncategorised.`,
+      strictReferences ? 'error' : 'warning',
     );
 
   const expiryTracked =
@@ -314,6 +321,7 @@ export async function importProducts(
     idempotencyKey?: string;
     fileName?: string;
     updateExisting: boolean;
+    strictReferences?: boolean;
   },
 ): Promise<ProductImportReport> {
   return db.transaction(async (tx) => {
@@ -332,8 +340,29 @@ export async function importProducts(
 
     const caches = { units: new Map(), categories: new Map() };
     const resolutions: Resolution[] = [];
-    for (const [index, row] of input.rows.entries())
-      resolutions.push(await resolveRow(tx, index + 2, row, caches));
+    const seenRows = new Map<string, number>();
+    for (const [index, row] of input.rows.entries()) {
+      const resolution = await resolveRow(tx, index + 2, row, caches, input.strictReferences);
+      const identityKeys = [
+        row.sku?.trim() ? `sku:${row.sku.trim().toLowerCase()}` : null,
+        row.barcode?.trim() ? `barcode:${row.barcode.trim().toLowerCase()}` : null,
+        row.name.trim()
+          ? `name:${row.name.trim().toLowerCase()}|${(row.strength ?? '').trim().toLowerCase()}`
+          : null,
+      ].filter((key): key is string => key !== null);
+      const duplicateRow = identityKeys
+        .map((key) => seenRows.get(key))
+        .find((rowNumber) => rowNumber !== undefined);
+      if (duplicateRow !== undefined)
+        resolution.issues.push({
+          row: resolution.row,
+          field: 'product',
+          message: `This product duplicates spreadsheet row ${duplicateRow}. Keep one row or correct its SKU, barcode, or name and strength.`,
+          severity: 'error',
+        });
+      else for (const key of identityKeys) seenRows.set(key, resolution.row);
+      resolutions.push(resolution);
+    }
 
     const issues = resolutions.flatMap((resolution) => resolution.issues);
     const blocked = issues.some((issue) => issue.severity === 'error');

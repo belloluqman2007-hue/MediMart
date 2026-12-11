@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Boxes,
   CalendarClock,
@@ -9,6 +9,7 @@ import {
   PackagePlus,
   Scale,
   ShieldAlert,
+  Trash2,
 } from 'lucide-react';
 import {
   hasPermission,
@@ -33,7 +34,9 @@ import {
 export function ProductDetailPage() {
   const { id } = useParams();
   const { api, user, notify } = useApp();
+  const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
+  const [confirmingArchive, setConfirmingArchive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [fefoQuantity, setFefoQuantity] = useState('1');
   const [fefo, setFefo] = useState<FefoAllocation | null>(null);
@@ -63,6 +66,20 @@ export function ProductDetailPage() {
       notify(errorMessage(error), 'error');
     } finally {
       setBusy(false);
+    }
+  }
+  async function archiveProduct() {
+    if (!data) return;
+    setBusy(true);
+    try {
+      await api.request(`/api/products/${data.id}`, 'DELETE');
+      notify('Product archived. Its stock and sales history remain preserved.', 'success');
+      navigate('/inventory/products');
+    } catch (error) {
+      notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+      setConfirmingArchive(false);
     }
   }
   async function previewFefo() {
@@ -115,6 +132,20 @@ export function ProductDetailPage() {
               <Link to={`/inventory/products/${data.id}/edit`} className="button button-primary">
                 <Pencil size={16} /> Edit product
               </Link>
+            )}
+            {canToggle && (
+              <Button
+                variant="secondary"
+                disabled={data.stockQuantity > 0}
+                title={
+                  data.stockQuantity > 0
+                    ? 'Zero the stock before archiving this product.'
+                    : undefined
+                }
+                onClick={() => setConfirmingArchive(true)}
+              >
+                <Trash2 size={16} /> Archive product
+              </Button>
             )}
           </>
         }
@@ -296,7 +327,8 @@ export function ProductDetailPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Batch</th>
+                  <th>MediMart batch ID</th>
+                  <th>Manufacturer lot</th>
                   <th>Manufactured</th>
                   <th>Expiry</th>
                   <th className="numeric">Received</th>
@@ -307,7 +339,8 @@ export function ProductDetailPage() {
               <tbody>
                 {data.batches.map((batch) => (
                   <tr key={batch.id}>
-                    <td>{batch.batchNumber}</td>
+                    <td>{batch.systemBatchIdentifier}</td>
+                    <td>{batch.manufacturerBatchNumber || '—'}</td>
                     <td>{formatDate(batch.manufacturingDate)}</td>
                     <td>{formatDate(batch.expiryDate)}</td>
                     <td className="numeric">{batch.quantityReceived}</td>
@@ -374,6 +407,16 @@ export function ProductDetailPage() {
         )}
       </section>
 
+      <ConfirmDialog
+        open={confirmingArchive}
+        title="Archive this product?"
+        message="Archiving hides the product from active catalogue lists. The API blocks this while stock remains; historical sales, batches and movements stay preserved."
+        confirmLabel="Archive product"
+        danger
+        busy={busy}
+        onCancel={() => setConfirmingArchive(false)}
+        onConfirm={() => void archiveProduct()}
+      />
       <ConfirmDialog
         open={confirming}
         title={data.status === 'active' ? 'Deactivate this product?' : 'Reactivate this product?'}

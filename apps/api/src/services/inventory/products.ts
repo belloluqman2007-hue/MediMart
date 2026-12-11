@@ -548,6 +548,51 @@ export async function setProductStatus(
   });
 }
 
+export async function deleteProduct(
+  db: Database,
+  auth: AuthContext,
+  requestId: string,
+  id: string,
+) {
+  return db.transaction(async (tx) => {
+    await assertPermission(tx, auth, 'products.deactivate');
+    await loadProduct(tx, id);
+    const balance =
+      (
+        await tx.all<{ quantity: number }>(
+          'SELECT quantity FROM stock_balances WHERE product_id=?',
+          [id],
+        )
+      )[0]?.quantity ?? 0;
+    if (Number(balance) > 0)
+      throw new ApiError(
+        409,
+        'PRODUCT_HAS_STOCK',
+        'A product with stock on hand cannot be archived. Adjust or sell the remaining stock first.',
+      );
+    const now = new Date().toISOString();
+    await tx.run(
+      `UPDATE products SET deleted_at=?,status='inactive',updated_by=?,device_id=?,version=version+1,updated_at=?
+       WHERE id=? AND deleted_at IS NULL`,
+      [now, auth.user.id, auth.deviceId, now, id],
+    );
+    await audit(tx, {
+      action: 'product.archived',
+      actorId: auth.user.id,
+      deviceId: auth.deviceId,
+      requestId,
+      entityType: 'product',
+      entityId: id,
+      metadata: {
+        hadBatchHistory: Boolean(
+          (await tx.all('SELECT id FROM product_batches WHERE product_id=? LIMIT 1', [id])).length,
+        ),
+      },
+    });
+    return { id, deleted: true };
+  });
+}
+
 export async function listUnits(db: SqlExecutor): Promise<UnitSummary[]> {
   const rows = await db.all<{
     id: string;
