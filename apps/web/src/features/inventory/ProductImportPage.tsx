@@ -34,6 +34,7 @@ export function ProductImportPage() {
   const { api } = useApp();
   const navigate = useNavigate();
   const [rows, setRows] = useState<ProductImportRowInput[]>([]);
+  const [xlsxFile, setXlsxFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [report, setReport] = useState<ProductImportReport | null>(null);
@@ -53,11 +54,19 @@ export function ProductImportPage() {
     return onlyErrors ? report.rows.filter((row) => row.action === 'error') : report.rows;
   }, [report, onlyErrors]);
 
+  const hasImportFile = Boolean(xlsxFile) || rows.length > 0;
+
   const onFile = async (file: File) => {
     setReport(null);
     setError(null);
     setParseErrors([]);
     setFileName(file.name);
+    setRows([]);
+    setXlsxFile(null);
+    if (file.name.toLowerCase().endsWith('.xlsx')) {
+      setXlsxFile(file);
+      return;
+    }
     try {
       const text = await file.text();
       const { rows: parsed, errors } = parseCsv(text);
@@ -72,18 +81,24 @@ export function ProductImportPage() {
   };
 
   const run = async (preview: boolean) => {
-    if (rows.length === 0) return;
+    if (!hasImportFile) return;
     setBusy(preview ? 'preview' : 'apply');
     setError(null);
     try {
-      const result = await api.request<ProductImportReport>('/api/products/import', 'POST', {
-        rows,
-        preview,
-        updateExisting,
-        fileName: fileName ?? undefined,
-        // Reusing the key across preview and apply would replay the preview, so they differ.
-        idempotencyKey: preview ? `${idempotencyKey}-preview` : idempotencyKey,
-      });
+      const result = xlsxFile
+        ? await api.upload<ProductImportReport>('/api/products/import/xlsx', xlsxFile, {
+            preview: String(preview),
+            updateExisting: String(updateExisting),
+            // Reusing the key across preview and apply would replay the preview.
+            idempotencyKey: preview ? `${idempotencyKey}-preview` : idempotencyKey,
+          })
+        : await api.request<ProductImportReport>('/api/products/import', 'POST', {
+            rows,
+            preview,
+            updateExisting,
+            fileName: fileName ?? undefined,
+            idempotencyKey: preview ? `${idempotencyKey}-preview` : idempotencyKey,
+          });
       setReport(result);
       if (!preview && result.id) {
         history.reload();
@@ -177,8 +192,8 @@ export function ProductImportPage() {
           <div>
             <h2>1. Your spreadsheet</h2>
             <p>
-              Save your catalogue as CSV with a header row. Column names are matched
-              case-insensitively; unknown columns are ignored rather than guessed at.
+              Choose a CSV or Microsoft Excel workbook (.xlsx). CSV columns remain case-insensitive;
+              Excel headers and cell values are checked on the server before import.
             </p>
           </div>
         </div>
@@ -194,11 +209,29 @@ export function ProductImportPage() {
               }}
             />
             <FileSpreadsheet size={26} />
-            <strong>{fileName ?? 'Choose a CSV file'}</strong>
+            <strong>{fileName && !xlsxFile ? fileName : 'Choose CSV file'}</strong>
             <span className="muted small">
-              {fileName
+              {fileName && !xlsxFile
                 ? `${rows.length} data row${rows.length === 1 ? '' : 's'} read`
-                : 'Or drag a file onto this area. Up to 5,000 rows per import.'}
+                : 'Existing CSV import remains supported.'}
+            </span>
+          </label>
+          <label className="drop-target">
+            <input
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="visually-hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void onFile(file);
+              }}
+            />
+            <FileSpreadsheet size={26} />
+            <strong>{xlsxFile ? fileName : 'Choose Excel workbook (.xlsx)'}</strong>
+            <span className="muted small">
+              {xlsxFile
+                ? 'Rows and columns are checked on the server before import.'
+                : 'Up to 5,000 rows and 10 MB per workbook.'}
             </span>
           </label>
         </div>
@@ -243,7 +276,7 @@ export function ProductImportPage() {
             <Button
               onClick={() => void run(true)}
               busy={busy === 'preview'}
-              disabled={rows.length === 0 || busy !== null}
+              disabled={!hasImportFile || busy !== null}
             >
               <Upload size={16} /> Preview import
             </Button>

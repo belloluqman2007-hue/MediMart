@@ -30,6 +30,26 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, _nex
       .json({ error: { code: error.code, message: error.message, requestId: req.requestId } });
     return;
   }
+  if (error && typeof error === 'object' && 'code' in error && error.code === 'LIMIT_FILE_SIZE') {
+    res.status(413).json({
+      error: {
+        code: 'UPLOAD_TOO_LARGE',
+        message: 'The uploaded file is too large. Excel imports are limited to 10 MB.',
+        requestId: req.requestId,
+      },
+    });
+    return;
+  }
+  if (error && typeof error === 'object' && 'name' in error && error.name === 'MulterError') {
+    res.status(400).json({
+      error: {
+        code: 'INVALID_UPLOAD',
+        message: 'Upload one .xlsx file only. Excel imports are limited to 10 MB.',
+        requestId: req.requestId,
+      },
+    });
+    return;
+  }
   if (
     typeof error === 'object' &&
     error !== null &&

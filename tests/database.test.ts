@@ -133,6 +133,122 @@ describe('SQLite schema and migrations', () => {
       await old.close();
     }
   });
+  it('preserves existing customer, sale, product, and pharmacy batch records during the latest migration', async () => {
+    const old = openNodeDatabase(':memory:');
+    try {
+      // Create populated v13 records, then exercise the real v14 and v15 upgrades rather than
+      // asserting preservation on an already-current database.
+      await migrate(old, migrations.slice(0, -2));
+      const userId = crypto.randomUUID();
+      const customerId = crypto.randomUUID();
+      const productId = crypto.randomUUID();
+      const batchId = crypto.randomUUID();
+      const saleId = crypto.randomUUID();
+      const operationId = crypto.randomUUID();
+      const user = { id: userId, name: 'Migration Owner', email: 'migration-owner@example.test' };
+      const customer = { id: customerId, code: 'MIG-CUST-1', name: 'Migration Customer' };
+      await old.run('INSERT INTO users (id,full_name,email) VALUES (?,?,?)', [
+        user.id,
+        user.name,
+        user.email,
+      ]);
+      await old.run('INSERT INTO customers (id,code,full_name) VALUES (?,?,?)', [
+        customer.id,
+        customer.code,
+        customer.name,
+      ]);
+      const unit = (await old.all<{ id: string }>("SELECT id FROM units WHERE code='tablet'"))[0]!;
+      const category = (
+        await old.all<{ id: string }>("SELECT id FROM categories WHERE name='Analgesics'")
+      )[0]!;
+      await old.run(
+        `INSERT INTO products (id,name,sku,product_type,category_id,purchase_cost_kobo,selling_price_kobo,base_unit_id,is_expiry_tracked)
+         VALUES (?,?,?,?,?,?,?,?,1)`,
+        [
+          productId,
+          'Migration Pharmacy Medicine',
+          'MIG-PRODUCT-1',
+          'medicine',
+          category.id,
+          400,
+          800,
+          unit.id,
+        ],
+      );
+      await old.run(
+        `INSERT INTO product_batches (id,product_id,batch_number,quantity_received,quantity_remaining,purchase_cost_kobo)
+         VALUES (?,?,?,?,?,?)`,
+        [batchId, productId, 'MIG-BATCH-1', 12, 12, 400],
+      );
+      await old.run(
+        `INSERT INTO sales (id,operation_id,receipt_number,customer_id,customer_name_snapshot,
+          subtotal_kobo,line_discount_total_kobo,cart_discount_kobo,discount_total_kobo,total_kobo,cogs_kobo,
+          tendered_kobo,change_due_kobo,amount_paid_kobo,initial_outstanding_kobo,status,payment_status,sold_by)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          saleId,
+          operationId,
+          'MIG-RECEIPT-1',
+          customerId,
+          customer.name,
+          800,
+          0,
+          0,
+          0,
+          800,
+          400,
+          800,
+          0,
+          800,
+          0,
+          'completed',
+          'paid',
+          userId,
+        ],
+      );
+      const before = {
+        customers: await old.all('SELECT id,code,full_name FROM customers'),
+        products: await old.all(
+          'SELECT id,name,sku,category_id,purchase_cost_kobo,selling_price_kobo FROM products',
+        ),
+        batches: await old.all(
+          'SELECT id,product_id,batch_number,quantity_received,quantity_remaining,purchase_cost_kobo FROM product_batches',
+        ),
+        sales: await old.all(
+          'SELECT id,operation_id,receipt_number,customer_id,total_kobo,cogs_kobo,status,payment_status FROM sales',
+        ),
+      };
+      await migrate(old);
+      expect(await old.all('SELECT id,code,full_name FROM customers')).toEqual(before.customers);
+      const migratedBatch = (
+        await old.all<{ id: string; system_batch_identifier: string }>(
+          'SELECT id,system_batch_identifier FROM product_batches WHERE id=?',
+          [batchId],
+        )
+      )[0]!;
+      expect(migratedBatch.system_batch_identifier).toBe(`MMB-${batchId.toUpperCase()}`);
+      expect(
+        await old.all(
+          'SELECT id,name,sku,category_id,purchase_cost_kobo,selling_price_kobo FROM products',
+        ),
+      ).toEqual(before.products);
+      expect(
+        await old.all(
+          'SELECT id,product_id,batch_number,quantity_received,quantity_remaining,purchase_cost_kobo FROM product_batches',
+        ),
+      ).toEqual(before.batches);
+      expect(
+        await old.all(
+          'SELECT id,operation_id,receipt_number,customer_id,total_kobo,cogs_kobo,status,payment_status FROM sales',
+        ),
+      ).toEqual(before.sales);
+      expect(
+        (await old.all('SELECT search_text FROM products WHERE id=?', [productId]))[0]?.search_text,
+      ).toContain('migration pharmacy medicine');
+    } finally {
+      await old.close();
+    }
+  });
   it('rejects checksum drift, gaps, and databases from a future version', async () => {
     await expect(
       migrate(db, [{ ...migrations[0]!, name: 'tampered' }, ...migrations.slice(1)]),
