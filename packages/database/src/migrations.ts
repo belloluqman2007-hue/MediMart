@@ -7,6 +7,7 @@ import { offlineMigrations } from './migrations-offline';
 import { phase3Migrations, DEFAULT_BRANCH_ID } from './migrations-phase3';
 import { phase4Migrations } from './migrations-phase4';
 import { phase8Migrations } from './migrations-phase8';
+import { driveMigrations } from './migrations-drive';
 import { salesMigrations } from './migrations-sales';
 import { timestamp, uuid } from './schema-helpers';
 import { permissions, roleCodes, roleLabels, rolePermissions } from './seed-v1';
@@ -190,4 +191,5 @@ export const migrations: readonly Migration[] = [
   operations,
   ...phase3Migrations,
   ...phase4Migrations,
+  ...driveMigrations,
 ];

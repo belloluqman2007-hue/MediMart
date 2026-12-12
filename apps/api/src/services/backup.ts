@@ -111,6 +111,10 @@ export type BackupSettings = {
   /** Phase 3 — removable-drive target holding the stable USB backup set. */
   usbDirectory: string | null;
   usbLastRunAt: string | null;
+  /** Phase 9 — optional Google Drive destination. */
+  driveAutoEnabled: boolean;
+  driveIntervalHours: number;
+  driveLastRunAt: string | null;
 };
 
 /**
@@ -178,6 +182,9 @@ export async function readBackupSettings(db: Database): Promise<BackupSettings> 
       cloud_last_run_at: string | null;
       usb_directory: string | null;
       usb_last_run_at: string | null;
+      drive_auto_enabled: number;
+      drive_interval_hours: number;
+      drive_last_run_at: string | null;
     }>('SELECT * FROM backup_settings WHERE id = 1')
   )[0];
   return {
@@ -193,6 +200,9 @@ export async function readBackupSettings(db: Database): Promise<BackupSettings> 
     cloudLastRunAt: row?.cloud_last_run_at ?? null,
     usbDirectory: row?.usb_directory ?? null,
     usbLastRunAt: row?.usb_last_run_at ?? null,
+    driveAutoEnabled: row?.drive_auto_enabled === 1,
+    driveIntervalHours: Number(row?.drive_interval_hours ?? 24),
+    driveLastRunAt: row?.drive_last_run_at ?? null,
   };
 }
 
@@ -649,7 +659,7 @@ export async function swapDatabaseFile(livePath: string, preparedPath: string) {
 
 export type BackupRun = {
   id: string;
-  target: 'local' | 'cloud' | 'usb';
+  target: 'local' | 'cloud' | 'usb' | 'google_drive';
   kind: 'manual' | 'automatic';
   status: 'completed' | 'failed';
   fileName: string | null;
@@ -705,6 +715,30 @@ async function recordBackupRun(tx: SqlExecutor, run: BackupRunInput) {
       new Date().toISOString(),
     ],
   );
+}
+
+/**
+ * Phase 9: the Drive destination records the same kind of run row as every other target, so the
+ * Backup screen's history stays one list. `backup_runs.target` allows `google_drive` since
+ * migration 21.
+ */
+export async function recordDriveBackupRun(
+  tx: SqlExecutor,
+  run: {
+    kind: 'manual' | 'automatic';
+    status: 'completed' | 'failed';
+    createdBy: string | null;
+    startedAt: string;
+    fileName?: string | null;
+    sizeBytes?: number | null;
+    checksum?: string | null;
+    verified?: boolean;
+    errorCode?: string | null;
+    errorMessage?: string | null;
+    note?: string | null;
+  },
+) {
+  await recordBackupRun(tx, { ...run, target: 'google_drive' as BackupRun['target'] });
 }
 
 /** Recent backup runs for the status table, newest first. */

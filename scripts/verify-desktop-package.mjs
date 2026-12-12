@@ -33,6 +33,7 @@ requireFile(
 requireFile('resources/app/launch.mjs', 'the launcher Electron executes');
 requireFile('resources/app/main.mjs', 'the desktop shell (window + local server)');
 requireFile('resources/app/assets/icon.png', 'the window and taskbar icon');
+requireFile('resources/app/assets/logo.png', 'the first-start splash lockup');
 requireFile('resources/server/index.js', 'the compiled MediMart API');
 requireFile('resources/server/apps/web/dist/index.html', 'the built interface the server serves');
 requireFile('resources/server/node_modules/better-sqlite3/package.json', 'the database driver');

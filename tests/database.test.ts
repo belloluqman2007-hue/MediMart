@@ -75,6 +75,9 @@ describe('SQLite schema and migrations', () => {
       'database_migrations',
       'debt_payments',
       'devices',
+      // Phase 9 additions: Google Drive connection and its durable upload queue.
+      'drive_backup_queue',
+      'drive_connection',
       'expense_categories',
       'expense_reversals',
       'expenses',
@@ -454,7 +457,7 @@ describe('durable outbox and synchronization primitives (no sync engine)', () =>
       "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
     );
     // All internal tables, including the business operations ledgers and Phase 4 hardware tables.
-    expect(internalTables).toHaveLength(72);
+    expect(internalTables).toHaveLength(74);
     for (const { name: entityType } of internalTables) {
       expect(operationSchema.safeParse(op({ entityType })).success, entityType).toBe(false);
     }

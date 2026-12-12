@@ -35,6 +35,10 @@ const config: ApiConfig = {
   managedDesktop: true,
   desktopOrigins: [],
   allowLanHttp: false,
+  driveClientId: '',
+  driveClientSecret: '',
+  driveRedirectUri: '',
+  credentialKey: '',
 };
 const origin = 'https://trusted.medimart.test';
 

@@ -24,6 +24,10 @@ const config: ApiConfig = {
   managedDesktop: false,
   desktopOrigins: [],
   allowLanHttp: false,
+  driveClientId: '',
+  driveClientSecret: '',
+  driveRedirectUri: '',
+  credentialKey: '',
   // The browser suite signs in once per scenario; keep the 10-per-15-minute production default out of its way.
   authRateLimit: 200,
   // One suite makes hundreds of requests from one address; the 300/minute production default would

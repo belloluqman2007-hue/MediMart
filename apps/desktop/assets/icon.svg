@@ -1,5 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#19745e"/>
-  <path d="M200 96h112v104h104v112H312v104H200V312H96V200h104Z" fill="#ffffff"/>
-  <path d="M256 96h56v104h104v56H256Z" fill="#b3e2cf"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="MEDIMART">
+  <rect width="512" height="512" rx="112.64" fill="#FFFFFF"/>
+  <g transform="translate(49.984 76.032) scale(1.184)">
+    <path d="M8 15h45l22 142c3 18 17 30 35 30h155" fill="none" stroke="#0B347B" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M72 48h222l-27 105H91z" fill="#1675D1" stroke="#0B347B" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M160 71v59M131 100h58" stroke="#fff" stroke-width="17" stroke-linecap="round"/>
+    <circle cx="124" cy="210" r="19" fill="#0B347B"/><circle cx="238" cy="210" r="19" fill="#0B347B"/>
+    <path d="M82 29C155 -26 250 -16 301 19" fill="none" stroke="#F5C94A" stroke-width="13" stroke-linecap="round"/>
+    <path d="M291 16c-33 34-78 62-132 81" fill="none" stroke="#E9A900" stroke-width="6" stroke-linecap="round"/>
+  </g>
 </svg>

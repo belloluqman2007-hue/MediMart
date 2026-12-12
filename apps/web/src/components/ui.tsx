@@ -1,6 +1,13 @@
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, AlertCircle, ArrowRight, LoaderCircle, X } from 'lucide-react';
+import { MediMartMark } from './BrandLogo';
+/**
+ * The application's identity in the chrome: the approved cart + cross mark followed by the
+ * MEDIMART wordmark and the BELLO360 product line. The full lockup (wordmark, badge, tagline) is
+ * used where the brand is the subject — login, splash, documents — and this compact form is used in
+ * navigation, where the logo must not compete with the page.
+ */
 export function Brand({
   inverse = false,
   compact = false,
@@ -10,14 +17,15 @@ export function Brand({
 }) {
   return (
     <Link to="/" className={`brand ${inverse ? 'brand-inverse' : ''}`} aria-label="MediMart home">
-      <span className="brand-mark">
-        <span />
-        <span />
+      <span className="brand-mark" aria-hidden="true">
+        <MediMartMark size={34} variant={inverse ? 'inverse' : 'plain'} title="" />
       </span>
       {!compact && (
         <span className="brand-word">
-          Medi<span>Mart</span>
-          <small>BUSINESS, IN GOOD HEALTH.</small>
+          <span className="brand-word-line">
+            Medi<span className="brand-word-mart">Mart</span>
+          </span>
+          <small>BELLO360 · SMARTER BUSINESS</small>
         </span>
       )}
     </Link>

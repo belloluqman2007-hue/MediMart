@@ -20,6 +20,10 @@ const config: ApiConfig = {
   managedDesktop: false,
   desktopOrigins: [],
   allowLanHttp: false,
+  driveClientId: '',
+  driveClientSecret: '',
+  driveRedirectUri: '',
+  credentialKey: '',
 };
 const origin = config.allowedOrigins[0]!;
 let db: Database,

@@ -10,6 +10,7 @@ import {
   runScheduledCloudIfDue,
   systemAuthContext,
 } from './services/backup';
+import { runScheduledDriveIfDue } from './services/drive';
 // Restrict new DB/WAL/SHM files and private configuration on POSIX systems.
 process.umask(0o077);
 
@@ -99,7 +100,17 @@ try {
         };
         const localDue = await runScheduledBackupIfDue({ ...base, kind: 'automatic' });
         const cloudDue = await runScheduledCloudIfDue(base);
-        if (localDue || cloudDue) console.log('Scheduled backup completed.');
+        // Phase 9: retries anything queued while offline, then runs an automatic Drive backup when
+        // its own interval has elapsed. A failure here must never stop local backups above.
+        let driveDue = false;
+        try {
+          driveDue = await runScheduledDriveIfDue({ ...base, config });
+        } catch (error) {
+          console.error(
+            `Google Drive backup did not complete: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        if (localDue || cloudDue || driveDue) console.log('Scheduled backup completed.');
       } catch (error) {
         console.error(
           `Scheduled backup failed: ${error instanceof Error ? error.message : String(error)}`,

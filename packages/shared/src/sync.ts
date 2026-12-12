@@ -184,6 +184,13 @@ export const operationSchema = z
         'cctv_access_logs',
         'power_event',
         'power_events',
+        /*
+         * Phase 9 Google Drive backup is an optional infrastructure destination, not a business
+         * record. The connection holds third-party credentials and the queue is server-managed
+         * upload bookkeeping, so neither is ever a phone-captured outbox row.
+         */
+        'drive_connection',
+        'drive_backup_queue',
       ].includes(op.entityType)
     ) {
       ctx.addIssue({

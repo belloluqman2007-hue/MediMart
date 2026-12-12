@@ -22,6 +22,10 @@ const config: ApiConfig = {
   managedDesktop: false,
   desktopOrigins: [],
   allowLanHttp: false,
+  driveClientId: '',
+  driveClientSecret: '',
+  driveRedirectUri: '',
+  credentialKey: '',
 };
 const origin = 'https://trusted.medimart.test';
 const ownerBody = {

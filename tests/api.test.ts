@@ -26,6 +26,10 @@ const config: ApiConfig = {
   managedDesktop: false,
   desktopOrigins: [],
   allowLanHttp: false,
+  driveClientId: '',
+  driveClientSecret: '',
+  driveRedirectUri: '',
+  credentialKey: '',
 };
 const ownerBody = {
   fullName: 'Test Owner',

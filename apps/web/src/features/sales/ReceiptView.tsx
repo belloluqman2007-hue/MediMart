@@ -10,6 +10,7 @@ import {
 } from '@medimart/shared';
 import { useApp } from '../../lib/context';
 import { Button, PageHeading } from '../../components/ui';
+import { MediMartLogo } from '../../components/BrandLogo';
 import { formatDate, formatDateTime, formatMoney, useAsync } from '../inventory/lib';
 import { BackLink, ErrorBlock, LoadingBlock, StatusBadge } from '../inventory/shared';
 import { SalesAccessGate } from './SalesAccessGate';
@@ -24,6 +25,12 @@ export function ReceiptDocument({ sale, mode }: { sale: SaleDetail; mode: Receip
       aria-label={`Receipt ${sale.receiptNumber}`}
     >
       <header className="receipt-header">
+        {/* The approved MEDIMART lockup heads every receipt and invoice, so a printed document is
+            recognisably the shop's own. It prints in colour on an A4 sheet and in black on a
+            thermal roll (see the print stylesheet). */}
+        <div className="receipt-brand">
+          <MediMartLogo width={168} tagline={false} badge className="receipt-brand-logo" />
+        </div>
         <h2>{sale.shop.businessName}</h2>
         {sale.shop.shopAddress && <p>{sale.shop.shopAddress}</p>}
         {(sale.shop.shopPhone || sale.shop.shopEmail) && (

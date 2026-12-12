@@ -1,9 +1,13 @@
 /**
  * Generate the MediMart application icons without external tooling.
  *
- * A tiny PNG encoder writes the same rounded green mark with a white medical cross that the web
- * favicon and the Android adaptive icon use, so the desktop window, taskbar, installer and phone
- * launcher all show one identity. Rerun with `node scripts/generate-icons.mjs`.
+ * A tiny PNG encoder writes the same mark that `apps/web/public/favicon.svg` and the Android
+ * adaptive icon use, so the desktop window, taskbar, installer and phone launcher all show one
+ * identity. Rerun with `node scripts/generate-icons.mjs`.
+ *
+ * The colours below are the approved MEDIMART palette. `assets/logo.png` (the full lockup used by
+ * the desktop splash) is rendered from assets/branding/medimart-bello360.svg and is not touched
+ * here; only the square icon set is generated.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -57,11 +61,24 @@ function png(size, pixel) {
   ]);
 }
 
-const GREEN = [25, 116, 94];
-const MINT = [179, 226, 207];
+/**
+ * The approved mark: rounded square in brand blue, white medical cross with the gold swoosh the
+ * cart lockup uses, and a quiet green corner accent. One drawing, all sizes.
+ */
+const NAVY = [11, 52, 123];
+const BLUE = [22, 117, 209];
+const GREEN = [17, 132, 71];
+const GOLD = [245, 201, 74];
 const WHITE = [255, 255, 255];
 
-/** Rounded square background, white medical cross, mint highlight — the same mark as favicon.svg. */
+function blend(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+
 function pixel(x, y, size) {
   const u = (x + 0.5) / size;
   const v = (y + 0.5) / size;
@@ -77,24 +94,31 @@ function pixel(x, y, size) {
     return true;
   })();
   if (!inside) return [0, 0, 0, 0];
-  const crossH = u > 0.22 && u < 0.78 && v > 0.38 && v < 0.62;
-  const crossV = u > 0.38 && u < 0.62 && v > 0.22 && v < 0.78;
-  if (crossH || crossV) {
-    if (u > 0.5 && u < 0.62 && v > 0.22 && v < 0.38) return [...MINT, 255];
-    return [...WHITE, 255];
-  }
-  return [...GREEN, 255];
+
+  // Background: navy in the top-left corner, brand blue over the rest of the field.
+  const field = blend(NAVY, BLUE, Math.min(1, (u + v) / 1.5));
+
+  // Gold swoosh: the cart handle's arc, drawn as a thick quadratic band across the top.
+  const swoosh = Math.abs(v - (0.2 + 0.28 * (u - 0.12) ** 2)) < 0.045 && u > 0.1 && u < 0.92;
+  if (swoosh) return [...GOLD, 255];
+
+  // White medical cross, optically centred.
+  const crossH = u > 0.24 && u < 0.76 && v > 0.4 && v < 0.6;
+  const crossV = u > 0.4 && u < 0.6 && v > 0.24 && v < 0.76;
+  if (crossH || crossV) return [...WHITE, 255];
+
+  // Green accent bar at the foot of the square, echoing the lockup's underline.
+  if (v > 0.84 && v < 0.875 && u > 0.32 && u < 0.68) return [...GREEN, 255];
+
+  return [...field, 255];
 }
 
 // apps/desktop/assets is committed (not a `build/` folder, which is git-ignored).
+// `logo.png` (the full lockup used by the desktop splash) and `icon.svg` are rendered from the
+// approved brand artwork and are intentionally not regenerated here.
 mkdirSync(join('apps/desktop/assets'), { recursive: true });
-const targets = [
-  ['icon.svg', null],
-  ...['16', '24', '32', '48', '64', '128', '256', '512'].map((s) => [`icon-${s}.png`, Number(s)]),
-  ['icon.png', 256],
-];
-for (const [name, size] of targets) {
-  if (size === null) continue;
-  writeFileSync(join('apps/desktop/assets', name), png(size, pixel));
+for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
+  writeFileSync(join('apps/desktop/assets', `icon-${size}.png`), png(size, pixel));
 }
-console.log('wrote', targets.length, 'icons to apps/desktop/assets');
+writeFileSync(join('apps/desktop/assets', 'icon.png'), png(256, pixel));
+console.log('wrote 9 icons to apps/desktop/assets');

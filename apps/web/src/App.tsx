@@ -1,12 +1,13 @@
 import { HealthcarePage } from './features/Healthcare';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { HashRouter, Link, Route, Routes } from 'react-router-dom';
+import { HashRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react';
 import type { Runtime } from './platform/types';
 import type { StartupFailureInfo } from './platform/diagnostics';
 import { AppProvider } from './components/AppProvider';
 import { AppShell } from './components/AppShell';
 import { Brand, Button } from './components/ui';
+import { RouteTransition } from './components/RouteTransition';
 import { Dashboard } from './features/Dashboard';
 import { AuthPage } from './features/AuthPage';
 import { PharmacyPage } from './features/pharmacy/PharmacyPage';
@@ -139,101 +140,109 @@ function NotFound() {
     </div>
   );
 }
+function AnimatedRoutes() {
+  const location = useLocation();
+  return (
+    <RouteTransition routeKey={location.pathname}>
+      <Routes location={location}>
+        <Route path="/login" element={<AuthPage />} />
+        <Route path="/register" element={<AuthPage register />} />
+        <Route element={<AppShell />}>
+          <Route index element={<Dashboard />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="hardware" element={<HardwarePage />}>
+            <Route index element={<BarcodePanel />} />
+            <Route path="barcodes" element={<BarcodePanel />} />
+            <Route path="printers" element={<PrintingPanel />} />
+            <Route path="workstations" element={<WorkstationsPanel />} />
+            <Route path="cctv" element={<CctvPanel />} />
+            <Route path="power" element={<PowerPanel />} />
+          </Route>
+          <Route path="inventory" element={<InventoryLayout />}>
+            <Route index element={<InventoryDashboard />} />
+            <Route path="products" element={<ProductsPage />} />
+            <Route path="products/new" element={<ProductFormPage />} />
+            <Route path="products/import" element={<ProductImportPage />} />
+            <Route path="products/:id" element={<ProductDetailPage />} />
+            <Route path="products/:id/edit" element={<ProductFormPage />} />
+            <Route path="categories" element={<CategoriesPage />} />
+            <Route path="batches" element={<BatchesPage />} />
+            <Route path="receive" element={<StockReceivePage />} />
+            <Route path="adjustments" element={<AdjustmentsPage />} />
+            <Route path="movements" element={<MovementsPage />} />
+            <Route path="units" element={<UnitsPage />} />
+            <Route path="suppliers" element={<SuppliersPage />} />
+            <Route path="suppliers/:id/account" element={<SupplierAccountPage />} />
+            <Route path="purchases" element={<PurchasesPage />} />
+            <Route path="purchases/new" element={<PurchaseFormPage />} />
+            <Route path="purchases/receipts" element={<GoodsReceiptsPage />} />
+            <Route path="purchases/:id" element={<PurchaseDetailPage />} />
+            <Route path="purchases/:id/edit" element={<PurchaseFormPage />} />
+            <Route path="purchases/:id/receive" element={<ReceiveGoodsPage />} />
+            <Route path="supplier-payments" element={<SupplierPaymentsPage />} />
+            <Route path="supplier-balances" element={<SupplierBalancesPage />} />
+            <Route path="expenses" element={<ExpensesPage />} />
+            <Route path="cash-register" element={<CashRegisterPage />} />
+            <Route path="reports/financial" element={<FinancialReportsPage />} />
+            <Route path="reconciliation" element={<ReconciliationPage />} />
+          </Route>
+          <Route path="suppliers" element={<SuppliersPage />} />
+          <Route path="suppliers/:id/account" element={<SupplierAccountPage />} />
+          <Route path="purchases" element={<PurchasesPage />} />
+          <Route path="purchases/new" element={<PurchaseFormPage />} />
+          <Route path="purchases/receipts" element={<GoodsReceiptsPage />} />
+          <Route path="purchases/:id" element={<PurchaseDetailPage />} />
+          <Route path="purchases/:id/edit" element={<PurchaseFormPage />} />
+          <Route path="purchases/:id/receive" element={<ReceiveGoodsPage />} />
+          <Route path="supplier-payments" element={<SupplierPaymentsPage />} />
+          <Route path="supplier-balances" element={<SupplierBalancesPage />} />
+          <Route path="expenses" element={<ExpensesPage />} />
+          <Route path="cash-register" element={<CashRegisterPage />} />
+          <Route path="reports/financial" element={<FinancialReportsPage />} />
+          <Route path="pos" element={<PosLayout />}>
+            <Route index element={<PosTerminalPage />} />
+            <Route path="sales" element={<SalesHistoryPage />} />
+            <Route path="sales/:id" element={<SaleDetailPage />} />
+            <Route path="receipts/:id" element={<ReceiptPage />} />
+          </Route>
+          <Route path="customers" element={<CustomersPage />} />
+          <Route path="customers/:id" element={<CustomerDetailPage />} />
+          <Route path="debts" element={<DebtsPage />} />
+          <Route path="reports" element={<ReportsPage />} />
+          <Route path="branches" element={<BranchesPage />} />
+          <Route path="backup-sync" element={<BackupSyncPage />} />
+          <Route path="pharmacy" element={<PharmacyPage />} />
+          <Route path="mini-mart" element={<MiniMartPage />} />
+          <Route path="staff" element={<StaffPage />} />
+          <Route path="permissions" element={<PermissionsPage />} />
+          <Route path="audit-logs" element={<AuditLogsPage />} />
+          {[
+            'patients',
+            'patients/new',
+            'patients/:id',
+            'patients/:id/edit',
+            'consultations',
+            'consultations/new',
+            'prescriptions',
+            'prescriptions/new',
+            'prescriptions/:id',
+            'dispensing',
+            'patient-reports',
+          ].map((path) => (
+            <Route key={path} path={path} element={<HealthcarePage key={path} />} />
+          ))}
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </RouteTransition>
+  );
+}
 export function App({ runtime }: { runtime: Runtime }) {
   return (
     <ErrorBoundary>
       <HashRouter>
         <AppProvider runtime={runtime}>
-          <Routes>
-            <Route path="/login" element={<AuthPage />} />
-            <Route path="/register" element={<AuthPage register />} />
-            <Route element={<AppShell />}>
-              <Route index element={<Dashboard />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="hardware" element={<HardwarePage />}>
-                <Route index element={<BarcodePanel />} />
-                <Route path="barcodes" element={<BarcodePanel />} />
-                <Route path="printers" element={<PrintingPanel />} />
-                <Route path="workstations" element={<WorkstationsPanel />} />
-                <Route path="cctv" element={<CctvPanel />} />
-                <Route path="power" element={<PowerPanel />} />
-              </Route>
-              <Route path="inventory" element={<InventoryLayout />}>
-                <Route index element={<InventoryDashboard />} />
-                <Route path="products" element={<ProductsPage />} />
-                <Route path="products/new" element={<ProductFormPage />} />
-                <Route path="products/import" element={<ProductImportPage />} />
-                <Route path="products/:id" element={<ProductDetailPage />} />
-                <Route path="products/:id/edit" element={<ProductFormPage />} />
-                <Route path="categories" element={<CategoriesPage />} />
-                <Route path="batches" element={<BatchesPage />} />
-                <Route path="receive" element={<StockReceivePage />} />
-                <Route path="adjustments" element={<AdjustmentsPage />} />
-                <Route path="movements" element={<MovementsPage />} />
-                <Route path="units" element={<UnitsPage />} />
-                <Route path="suppliers" element={<SuppliersPage />} />
-                <Route path="suppliers/:id/account" element={<SupplierAccountPage />} />
-                <Route path="purchases" element={<PurchasesPage />} />
-                <Route path="purchases/new" element={<PurchaseFormPage />} />
-                <Route path="purchases/receipts" element={<GoodsReceiptsPage />} />
-                <Route path="purchases/:id" element={<PurchaseDetailPage />} />
-                <Route path="purchases/:id/edit" element={<PurchaseFormPage />} />
-                <Route path="purchases/:id/receive" element={<ReceiveGoodsPage />} />
-                <Route path="supplier-payments" element={<SupplierPaymentsPage />} />
-                <Route path="supplier-balances" element={<SupplierBalancesPage />} />
-                <Route path="expenses" element={<ExpensesPage />} />
-                <Route path="cash-register" element={<CashRegisterPage />} />
-                <Route path="reports/financial" element={<FinancialReportsPage />} />
-                <Route path="reconciliation" element={<ReconciliationPage />} />
-              </Route>
-              <Route path="suppliers" element={<SuppliersPage />} />
-              <Route path="suppliers/:id/account" element={<SupplierAccountPage />} />
-              <Route path="purchases" element={<PurchasesPage />} />
-              <Route path="purchases/new" element={<PurchaseFormPage />} />
-              <Route path="purchases/receipts" element={<GoodsReceiptsPage />} />
-              <Route path="purchases/:id" element={<PurchaseDetailPage />} />
-              <Route path="purchases/:id/edit" element={<PurchaseFormPage />} />
-              <Route path="purchases/:id/receive" element={<ReceiveGoodsPage />} />
-              <Route path="supplier-payments" element={<SupplierPaymentsPage />} />
-              <Route path="supplier-balances" element={<SupplierBalancesPage />} />
-              <Route path="expenses" element={<ExpensesPage />} />
-              <Route path="cash-register" element={<CashRegisterPage />} />
-              <Route path="reports/financial" element={<FinancialReportsPage />} />
-              <Route path="pos" element={<PosLayout />}>
-                <Route index element={<PosTerminalPage />} />
-                <Route path="sales" element={<SalesHistoryPage />} />
-                <Route path="sales/:id" element={<SaleDetailPage />} />
-                <Route path="receipts/:id" element={<ReceiptPage />} />
-              </Route>
-              <Route path="customers" element={<CustomersPage />} />
-              <Route path="customers/:id" element={<CustomerDetailPage />} />
-              <Route path="debts" element={<DebtsPage />} />
-              <Route path="reports" element={<ReportsPage />} />
-              <Route path="branches" element={<BranchesPage />} />
-              <Route path="backup-sync" element={<BackupSyncPage />} />
-              <Route path="pharmacy" element={<PharmacyPage />} />
-              <Route path="mini-mart" element={<MiniMartPage />} />
-              <Route path="staff" element={<StaffPage />} />
-              <Route path="permissions" element={<PermissionsPage />} />
-              <Route path="audit-logs" element={<AuditLogsPage />} />
-              {[
-                'patients',
-                'patients/new',
-                'patients/:id',
-                'patients/:id/edit',
-                'consultations',
-                'consultations/new',
-                'prescriptions',
-                'prescriptions/new',
-                'prescriptions/:id',
-                'dispensing',
-                'patient-reports',
-              ].map((path) => (
-                <Route key={path} path={path} element={<HealthcarePage key={path} />} />
-              ))}
-              <Route path="*" element={<NotFound />} />
-            </Route>
-          </Routes>
+          <AnimatedRoutes />
         </AppProvider>
       </HashRouter>
     </ErrorBoundary>
