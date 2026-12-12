@@ -1,4 +1,5 @@
 import type { Express, RequestHandler } from 'express';
+import { registerOperations } from './operations';
 import { z } from 'zod';
 import type { Database } from '@medimart/database';
 import {
@@ -57,6 +58,7 @@ const receiptNumberParamSchema = z
 
 /** Registers every Phase 3 POS, sales, customer, debt, and sales-report endpoint. */
 export function registerSalesRoutes(app: Express, db: Database, auth: AuthService) {
+  registerOperations(app, db, auth);
   const authenticated = requireAuth(auth);
   const guard = (permission: Parameters<typeof requirePermission>[0]) => [
     authenticated,

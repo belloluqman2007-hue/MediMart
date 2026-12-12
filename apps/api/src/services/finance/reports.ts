@@ -164,7 +164,7 @@ async function collectionsFinancials(
     `SELECT method,
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN net_amount_kobo ELSE -net_amount_kobo END),0) AS net,
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN 0 ELSE net_amount_kobo END),0) AS refunds
-    FROM sale_payments
+    FROM cash_events
     WHERE method IN ('cash','bank_transfer','pos_terminal') AND created_at >= ? AND created_at <= ?
     GROUP BY method`,
     [fromIso, toIso],
@@ -218,9 +218,9 @@ async function purchaseFinancials(
   )[0]!;
   const received = (
     await db.all<{ count: number; total: number }>(
-      `SELECT COUNT(*) AS count, COALESCE(SUM(received_value_kobo),0) AS total
+      `SELECT COUNT(*) AS count, COALESCE(SUM(received_value_kobo),0)-COALESCE((SELECT SUM(amount) FROM purchase_returns WHERE substr(created_at,1,10) BETWEEN ? AND ?),0) AS total
       FROM goods_receipts WHERE received_date >= ? AND received_date <= ?`,
-      [from, to],
+      [from, to, from, to],
     )
   )[0]!;
   const payments = (
@@ -439,7 +439,7 @@ async function salesTrend(
   const saleMoney = await db.all<{ key: string; amount: number }>(
     `SELECT ${trendKeyExpression(period, 'created_at')} AS key,
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN net_amount_kobo ELSE -net_amount_kobo END),0) AS amount
-    FROM sale_payments WHERE method IN ('cash','bank_transfer','pos_terminal')
+    FROM cash_events WHERE method IN ('cash','bank_transfer','pos_terminal')
       AND created_at >= ? AND created_at <= ? GROUP BY key`,
     [fromIso, toIso],
   );
@@ -564,7 +564,7 @@ async function cashMovement(
   }>(
     `SELECT sp.id, sp.created_at, sp.payment_kind, sp.method, sp.net_amount_kobo, sp.reference,
       s.receipt_number, s.id AS sale_id
-    FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id
+    FROM cash_events sp LEFT JOIN sales s ON s.id = sp.sale_id
     WHERE sp.method IN ('cash','bank_transfer','pos_terminal')
       AND sp.created_at >= ? AND sp.created_at <= ?`,
     [fromIso, toIso],
@@ -576,7 +576,7 @@ async function cashMovement(
       id: row.id,
       occurredAt: row.created_at,
       date: row.created_at.slice(0, 10),
-      type: isInflow ? 'sale_payment' : 'sale_refund',
+      type: !row.sale_id ? 'deposit' : isInflow ? 'sale_payment' : 'sale_refund',
       direction: isInflow ? 'in' : 'out',
       method: row.method,
       amountKobo: amount,
@@ -584,12 +584,14 @@ async function cashMovement(
       reference: row.reference,
       description:
         row.payment_kind === 'sale_payment'
-          ? 'Sale payment received'
+          ? row.sale_id
+            ? 'Sale payment received'
+            : 'Customer deposit'
           : row.payment_kind === 'void_reversal'
             ? 'Voided sale money returned'
             : 'Refund paid to customer',
-      entityId: row.sale_id,
-      entityReference: row.receipt_number,
+      entityId: row.sale_id ?? row.id,
+      entityReference: row.receipt_number ?? row.id,
       isCashDrawer: row.method === 'cash',
     });
   }

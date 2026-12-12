@@ -61,6 +61,7 @@ describe('SQLite schema and migrations', () => {
       'clinical_addenda',
       'consultations',
       'customer_debts',
+      'customer_deposits',
       'customers',
       'database_migrations',
       'debt_payments',
@@ -73,6 +74,7 @@ describe('SQLite schema and migrations', () => {
       'offline_records',
       'patient_vitals',
       'patients',
+      'payment_corrections',
       'permissions',
       'prescription_dispensing',
       'prescription_dispensing_allocations',
@@ -84,6 +86,7 @@ describe('SQLite schema and migrations', () => {
       'products',
       'purchase_order_items',
       'purchase_orders',
+      'purchase_returns',
       'receipt_counters',
       'role_permissions',
       'roles',
@@ -107,6 +110,7 @@ describe('SQLite schema and migrations', () => {
       'user_roles',
       'user_sessions',
       'users',
+      'wholesale_prices',
     ]);
     expect((await db.all('SELECT * FROM roles')).length).toBe(7);
     expect(await db.all('SELECT * FROM users')).toHaveLength(0);
@@ -138,7 +142,7 @@ describe('SQLite schema and migrations', () => {
     try {
       // Create populated v13 records, then exercise the real v14 and v15 upgrades rather than
       // asserting preservation on an already-current database.
-      await migrate(old, migrations.slice(0, -2));
+      await migrate(old, migrations.slice(0, 13));
       const userId = crypto.randomUUID();
       const customerId = crypto.randomUUID();
       const productId = crypto.randomUUID();
@@ -404,8 +408,8 @@ describe('durable outbox and synchronization primitives (no sync engine)', () =>
     const internalTables = await db.all<{ name: string }>(
       "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
     );
-    // 52 released tables plus the two Phase 8 additions (clinical_addenda, product_import_runs).
-    expect(internalTables).toHaveLength(54);
+    // All internal tables, including the business operations ledgers.
+    expect(internalTables).toHaveLength(58);
     for (const { name: entityType } of internalTables) {
       expect(operationSchema.safeParse(op({ entityType })).success, entityType).toBe(false);
     }

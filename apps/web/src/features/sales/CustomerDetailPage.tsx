@@ -1,3 +1,4 @@
+import { AccountTerms } from '../sales/Operations';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { HandCoins, RefreshCw } from 'lucide-react';
@@ -172,6 +173,7 @@ export function CustomerDetailPage() {
             </div>
           </section>
 
+          <AccountTerms customer={cust} reload={state.reload} />
           <section className="card inventory-card">
             <div className="card-heading">
               <div>

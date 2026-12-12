@@ -23,6 +23,8 @@ import {
   productTypeLabels,
   productTypes,
   type CustomerSummary,
+  type CustomerDetail,
+  wholesaleKobo,
   type Paginated,
   type PaymentMethod,
   type PosBootstrap,
@@ -140,7 +142,28 @@ export function PosTerminalPage() {
 
   // Cart & checkout state
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [customerId, setCustomerId] = useState('');
+  const location = useLocation();
+  const [customerId, setId] = useState(
+    () => new URLSearchParams(location.search).get('customerId') ?? '',
+  );
+  const [wholesale, setWholesale] = useState(false);
+  const [depositId, setDepositId] = useState('');
+  function setCustomerId(id: string) {
+    setId(id);
+    setWholesale(false);
+    setDepositId('');
+  }
+  const [held, setHeld] = useState<
+    Array<{
+      cart: CartLine[];
+      customerId: string;
+      wholesale: boolean;
+      cartDiscountInput: string;
+      discountReason: string;
+      notes: string;
+      dueDate: string;
+    }>
+  >([]);
   const [customerSearch, setCustomerSearch] = useState('');
   const [cartDiscountInput, setCartDiscountInput] = useState('0.00');
   const [discountReason, setDiscountReason] = useState('');
@@ -230,10 +253,16 @@ export function PosTerminalPage() {
     [canAccess, customerSearch],
   );
 
-  const selectedCustomer = useMemo(
-    () => customersState.data?.items.find((c) => c.id === customerId) ?? null,
-    [customersState.data, customerId],
+  const account = useAsync(
+    () =>
+      customerId && canAccess
+        ? api.request<CustomerDetail>(`/api/customers/${customerId}`)
+        : Promise.resolve(null),
+    [customerId, canAccess],
   );
+  const selectedCustomer = account.data?.id === customerId ? account.data : null;
+  const discount = selectedCustomer?.wholesaleDiscount;
+  const deposit = selectedCustomer?.deposits.find((d) => d.id === depositId);
 
   function addProductToCart(product: PosProduct, requestedUnitId?: string) {
     if (product.sellableQuantity <= 0) {
@@ -347,8 +376,16 @@ export function PosTerminalPage() {
   const cartMath = useMemo(() => {
     const baseUsedByProduct = new Map<string, number>();
     const computedLines = cart.map((line) => {
-      const unit =
+      const retail =
         line.product.units.find((u) => u.unitId === line.unitId) ?? line.product.units[0]!;
+      const unit = wholesale
+        ? {
+            ...retail,
+            sellingPriceKobo: retail.wholesale
+              ? wholesaleKobo(retail.wholesale.price, discount ?? 0)
+              : 0,
+          }
+        : retail;
       const baseQuantity = line.quantity * unit.factor;
       baseUsedByProduct.set(
         line.product.id,
@@ -390,11 +427,13 @@ export function PosTerminalPage() {
       baseUsedByProduct,
       overAllocatedProducts: [...new Set(overAllocatedProducts)],
     };
-  }, [cart, cartDiscountInput]);
+  }, [cart, cartDiscountInput, wholesale, discount]);
 
+  const applied = Math.min(deposit?.remaining ?? 0, cartMath.grandTotalKobo);
+  const balance = cartMath.grandTotalKobo - applied;
   // Integer-kobo payment preview math
   const paymentPreview = useMemo(() => {
-    const total = cartMath.grandTotalKobo;
+    const total = balance;
     let legs: Array<{ method: PaymentMethod; amountKobo: number; reference?: string | null }> = [];
 
     if (checkoutMode === 'cash') {
@@ -438,13 +477,13 @@ export function PosTerminalPage() {
 
     return {
       legs,
-      tenderedKobo,
-      amountPaidKobo,
+      tenderedKobo: tenderedKobo + applied,
+      amountPaidKobo: amountPaidKobo + applied,
       changeDueKobo,
       outstandingKobo,
       nonCashOverpayment,
     };
-  }, [cartMath.grandTotalKobo, checkoutMode, cashTenderedInput, singleReference, splitLegs]);
+  }, [balance, applied, checkoutMode, cashTenderedInput, singleReference, splitLegs]);
 
   const needsSupervisorApproval = cartMath.discountTotalKobo > 0 && !canDiscountDirectly;
 
@@ -550,6 +589,14 @@ export function PosTerminalPage() {
     event.preventDefault();
     setCheckoutError(null);
 
+    if (customerId && !selectedCustomer)
+      return setCheckoutError('Wait for the selected customer account to load.');
+    if (
+      wholesale &&
+      (discount == null ||
+        cartMath.lines.some((l) => !l.unit.wholesale || l.quantity < l.unit.wholesale.minimum))
+    )
+      return setCheckoutError('Select an approved account and meet each wholesale minimum.');
     if (cartMath.lines.length === 0) {
       setCheckoutError('Add at least one item to the cart before completing a sale.');
       return;
@@ -586,10 +633,13 @@ export function PosTerminalPage() {
       return;
     }
     const corePayload = {
+      pricing: wholesale ? 'wholesale' : 'retail',
+      ...(deposit && applied ? { deposit: { id: deposit.id, amountKobo: applied } } : {}),
       ...(prescriptionId ? { prescription: { id: prescriptionId, reviewedWarnings: true } } : {}),
       customerId: customerId || null,
       items: cartMath.lines.map((line) => ({
         productId: line.product.id,
+        ...(wholesale ? { expectedPriceKobo: line.unit.sellingPriceKobo } : {}),
         unitId: line.unitId,
         quantity: line.quantity,
         lineDiscountKobo: line.lineDiscountKobo,
@@ -624,7 +674,7 @@ export function PosTerminalPage() {
           : {}),
       });
       setCompletedSale(sale);
-      if (prescriptionId) navigate('/pos', { replace: true });
+      if (prescriptionId || location.search) navigate('/pos', { replace: true });
       resetSaleWorkspace();
       catalog.reload();
       customersState.reload();
@@ -633,7 +683,7 @@ export function PosTerminalPage() {
       const offline =
         caught instanceof ApiClientError &&
         ['CONNECTION_FAILED', 'SERVER_NOT_CONFIGURED'].includes(caught.code);
-      if (offline && offlineAvailable(runtime)) {
+      if (offline && !wholesale && !deposit && offlineAvailable(runtime)) {
         // The shop computer is unreachable: offer to keep the sale on this device.
         setOfflineOffer(corePayload);
         setCheckoutError(
@@ -900,7 +950,7 @@ export function PosTerminalPage() {
         >
           <div className="card-heading">
             <div>
-              <h2>Current sale</h2>
+              <h2>Current sale · {wholesale ? 'Wholesale' : 'Retail'}</h2>
               <p>
                 {cartMath.lines.length === 0
                   ? 'Cart is empty'
@@ -914,6 +964,58 @@ export function PosTerminalPage() {
             )}
           </div>
 
+          {!prescriptionId && (
+            <div className="inventory-filters">
+              {cart.length > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={submitting}
+                  onClick={() => {
+                    setHeld([
+                      ...held,
+                      {
+                        cart,
+                        customerId,
+                        wholesale,
+                        cartDiscountInput,
+                        discountReason,
+                        notes,
+                        dueDate,
+                      },
+                    ]);
+                    resetSaleWorkspace();
+                  }}
+                >
+                  Suspend cart
+                </Button>
+              )}
+              {held.length > 0 && (
+                <small>Held on this screen only. Re-enter payment on resume.</small>
+              )}
+              {!cart.length &&
+                held.map((h, i) => (
+                  <Button
+                    key={i}
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      resetSaleWorkspace();
+                      setCart(h.cart);
+                      setId(h.customerId);
+                      setWholesale(h.wholesale);
+                      setNotes(h.notes);
+                      setDueDate(h.dueDate);
+                      setCartDiscountInput(h.cartDiscountInput);
+                      setDiscountReason(h.discountReason);
+                      setHeld(held.filter((x) => x !== h));
+                    }}
+                  >
+                    Resume #{i + 1} · {h.cart[0]?.product.name}
+                  </Button>
+                ))}
+            </div>
+          )}
           <form onSubmit={(event) => void submitSale(event)} className="pos-checkout-form">
             {cartMath.lines.length === 0 ? (
               <div className="pos-empty-cart">
@@ -938,6 +1040,10 @@ export function PosTerminalPage() {
                         <div>
                           <strong>{line.product.name}</strong>
                           <small className="muted">
+                            {wholesale &&
+                              (line.unit.wholesale
+                                ? `Minimum ${line.unit.wholesale.minimum} · `
+                                : 'Not eligible · ')}
                             {formatMoney(line.unit.sellingPriceKobo)} per {line.unit.symbol}
                             {line.unit.factor > 1
                               ? ` (${line.baseQuantity} ${line.product.baseUnitSymbol})`
@@ -1064,6 +1170,11 @@ export function PosTerminalPage() {
                     onChange={(event) => setCustomerId(event.target.value)}
                   >
                     <option value="">Walk-in customer</option>
+                    {customerId && !customersState.data?.items.some((c) => c.id === customerId) && (
+                      <option value={customerId}>
+                        {selectedCustomer?.fullName ?? 'Loading customer…'}
+                      </option>
+                    )}
                     {(customersState.data?.items ?? []).map((cust) => (
                       <option key={cust.id} value={cust.id}>
                         {cust.fullName}
@@ -1076,6 +1187,39 @@ export function PosTerminalPage() {
                   </select>
                 </label>
               </div>
+              <FormError message={account.error} />
+              {canDiscountDirectly && (
+                <label className="field-label">
+                  Pricing
+                  <select
+                    value={wholesale ? 'wholesale' : 'retail'}
+                    onChange={(e) => setWholesale(e.target.value === 'wholesale')}
+                  >
+                    <option value="retail">Retail</option>
+                    <option value="wholesale" disabled={discount == null}>
+                      Wholesale{' '}
+                      {discount == null
+                        ? '· approved customers only'
+                        : `· ${discount}% extra discount`}
+                    </option>
+                  </select>
+                </label>
+              )}
+              {selectedCustomer?.deposits.some((d) => d.remaining > 0) && (
+                <label className="field-label">
+                  Apply deposit · {formatMoney(balance)} left to pay
+                  <select value={depositId} onChange={(e) => setDepositId(e.target.value)}>
+                    <option value="">Do not apply</option>
+                    {selectedCustomer.deposits
+                      .filter((d) => d.remaining > 0)
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {formatMoney(d.remaining)} · {d.created_at.slice(0, 10)} · {d.reference}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
               {selectedCustomer && (
                 <p className="inventory-note">
                   <strong>{selectedCustomer.fullName}</strong> · Current balance:{' '}

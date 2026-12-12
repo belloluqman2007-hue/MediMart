@@ -2,6 +2,7 @@ import {
   completePrescriptionCheckout,
   protectClinicalSaleReversal,
 } from '../prescription-checkout';
+import { wholesaleKobo } from '@medimart/shared';
 import type { Database, SqlExecutor } from '@medimart/database';
 import type {
   LedgerPaymentMethod,
@@ -36,6 +37,7 @@ import { nextSequenceCode, operationHash, readShopSettings, resolveSellingUnit }
 import { debtSelect, loadCustomerSummary, mapDebt, type DebtRow } from './debts';
 
 export type SaleHeaderRow = {
+  pricing: SaleSummary['pricing'];
   id: string;
   operation_id: string;
   operation_fingerprint: string | null;
@@ -91,6 +93,7 @@ export function mapSaleSummary(row: SaleHeaderRow): SaleSummary {
   return {
     id: row.id,
     receiptNumber: row.receipt_number,
+    pricing: row.pricing,
     customerId: row.customer_id,
     customerName: row.customer_name_snapshot,
     customerPhone: row.customer_phone_snapshot,
@@ -251,7 +254,7 @@ export async function getSaleDetail(db: SqlExecutor, id: string): Promise<SaleDe
 
   const paymentRows = await db.all<SalePaymentRow>(
     `SELECT sp.*, u.full_name AS recorded_by_name
-    FROM sale_payments sp LEFT JOIN users u ON u.id = sp.recorded_by
+    FROM effective_payments sp LEFT JOIN users u ON u.id = sp.recorded_by
     WHERE sp.sale_id = ? ORDER BY sp.created_at ASC, sp.id ASC`,
     [id],
   );
@@ -359,6 +362,7 @@ export async function listSales(
     search?: string;
     customerId?: string;
     status?: SaleStatus;
+    pricing?: 'retail' | 'wholesale';
     paymentStatus?: SalePaymentStatus;
     method?: PaymentMethod;
     from?: string;
@@ -378,13 +382,17 @@ export async function listSales(
     where.push('s.status = ?');
     values.push(query.status);
   }
+  if (query.pricing) {
+    where.push('s.pricing = ?');
+    values.push(query.pricing);
+  }
   if (query.paymentStatus) {
     where.push('s.payment_status = ?');
     values.push(query.paymentStatus);
   }
   if (query.method) {
     where.push(
-      `EXISTS (SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id AND sp.payment_kind = 'sale_payment' AND sp.method = ?)`,
+      `EXISTS (SELECT 1 FROM effective_payments sp WHERE sp.sale_id = s.id AND sp.payment_kind = 'sale_payment' AND sp.method = ?)`,
     );
     values.push(query.method);
   }
@@ -455,6 +463,8 @@ export async function createSale(
   input: SaleCreateInput,
 ): Promise<{ sale: SaleDetail; replayed: boolean }> {
   const fingerprint = await operationHash('sale-create-v1', {
+    ...(input.pricing === 'wholesale' ? { pricing: input.pricing } : {}),
+    ...(input.deposit ? { deposit: input.deposit } : {}),
     ...(input.prescription ? { prescription: input.prescription } : {}),
     customerId: input.customerId ?? null,
     items: input.items.map((item) => ({
@@ -528,7 +538,7 @@ export async function createSale(
       return { sale: await getSaleDetail(tx, existing.id), replayed: true };
     }
 
-    if (input.payments.length > 0) {
+    if (input.payments.length > 0 || input.deposit) {
       await assertPermission(tx, auth, 'payments.record');
     }
 
@@ -543,6 +553,13 @@ export async function createSale(
       }
     }
 
+    const wholesale = input.pricing === 'wholesale';
+    let discount = 0;
+    if (wholesale) {
+      await assertPermission(tx, auth, 'sales.discount');
+      if (!input.customerId)
+        throw new ApiError(409, 'WHOLESALE_CUSTOMER', 'Select an eligible wholesale customer.');
+    }
     // Validate customer if provided
     let customerNameSnapshot = 'Walk-in Customer';
     let customerPhoneSnapshot: string | null = null;
@@ -557,6 +574,13 @@ export async function createSale(
           'Reactivate this customer before recording a sale for them.',
         );
       }
+      if (wholesale && customer.wholesaleDiscount === null)
+        throw new ApiError(
+          409,
+          'WHOLESALE_CUSTOMER',
+          'This customer is not approved for wholesale pricing.',
+        );
+      discount = customer.wholesaleDiscount ?? 0;
       customerNameSnapshot = customer.fullName;
       customerPhoneSnapshot = customer.phone;
       existingCustomerDebt = customer.outstandingBalanceKobo;
@@ -607,7 +631,30 @@ export async function createSale(
         );
       }
       const resolved = await resolveSellingUnit(tx, product, item.unitId, item.quantity);
-      const unitPriceKobo = Number(product.selling_price_kobo) * resolved.factor;
+      let unitPriceKobo = Number(product.selling_price_kobo) * resolved.factor;
+      if (wholesale) {
+        const price = (
+          await tx.all<{ price: number; minimum: number }>(
+            'SELECT price,minimum FROM wholesale_prices WHERE product_id=? AND unit_id=? AND factor=?',
+            [product.id, item.unitId, resolved.factor],
+          )
+        )[0];
+        if (!price || item.quantity < price.minimum)
+          throw new ApiError(
+            409,
+            'WHOLESALE_MINIMUM',
+            price
+              ? `Minimum ${price.minimum} ${resolved.unitSymbol} for ${product.name}.`
+              : `No wholesale price for ${product.name} in this unit.`,
+          );
+        unitPriceKobo = wholesaleKobo(price.price, discount);
+      }
+      if (item.expectedPriceKobo !== undefined && item.expectedPriceKobo !== unitPriceKobo)
+        throw new ApiError(
+          409,
+          'PRICE_CHANGED',
+          'Price changed. Refresh the cart before checkout.',
+        );
       const lineSubtotalKobo = unitPriceKobo * item.quantity;
       if (!Number.isSafeInteger(lineSubtotalKobo) || lineSubtotalKobo < 0) {
         throw new ApiError(400, 'AMOUNT_INVALID', 'Line subtotal exceeds safe integer bounds.');
@@ -780,7 +827,25 @@ export async function createSale(
     );
 
     // Payment math (integer kobo only)
-    const tenderedKobo = input.payments.reduce((sum, p) => sum + p.amountKobo, 0);
+    const deposit = input.deposit
+      ? (
+          await tx.all<{ id: string; remaining: number; method: PaymentMethod }>(
+            'SELECT id,remaining,method FROM available_deposits WHERE id=? AND customer_id=?',
+            [input.deposit.id, input.customerId ?? null],
+          )
+        )[0]
+      : null;
+    if (
+      input.deposit &&
+      (!deposit ||
+        input.deposit.amountKobo > deposit.remaining ||
+        input.deposit.amountKobo > totalKobo)
+    )
+      throw new ApiError(409, 'DEPOSIT_UNAVAILABLE', 'Check the deposit balance and sale amount.');
+    const tenderedKobo = input.payments.reduce(
+      (sum, p) => sum + p.amountKobo,
+      input.deposit?.amountKobo ?? 0,
+    );
     let changeDueKobo: number;
     let amountPaidKobo: number;
     let initialOutstandingKobo: number;
@@ -837,14 +902,15 @@ export async function createSale(
 
     await tx.run(
       `INSERT INTO sales (
-        id, operation_id, operation_fingerprint, receipt_number,
+        pricing,id, operation_id, operation_fingerprint, receipt_number,
         customer_id, customer_name_snapshot, customer_phone_snapshot,
         subtotal_kobo, line_discount_total_kobo, cart_discount_kobo, discount_total_kobo,
         discount_reason, discount_authorized_by,
         total_kobo, cogs_kobo, tendered_kobo, change_due_kobo, amount_paid_kobo, initial_outstanding_kobo,
         status, payment_status, notes, sold_by, device_id, created_at, updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
+        input.pricing ?? 'retail',
         saleId,
         input.operationId,
         fingerprint,
@@ -933,6 +999,7 @@ export async function createSale(
     // Allocate change due across cash payment leg(s) (last cash leg first) so net_amount_kobo sums to amountPaidKobo.
     let remainingChangeToAssign = changeDueKobo;
     const preparedPayments = input.payments.map((leg) => ({
+      depositId: null as string | null,
       method: leg.method,
       tenderedKobo: leg.amountKobo,
       changeKobo: 0,
@@ -955,14 +1022,22 @@ export async function createSale(
       }
     }
 
+    if (deposit && input.deposit)
+      activePayments.push({
+        depositId: deposit.id,
+        method: deposit.method,
+        tenderedKobo: input.deposit.amountKobo,
+        changeKobo: 0,
+        reference: `Deposit ${deposit.id}`,
+      });
     for (const leg of activePayments) {
       const netAmount = leg.tenderedKobo - leg.changeKobo;
       await tx.run(
         `INSERT INTO sale_payments (
           id, sale_id, operation_id, payment_kind, method,
           tendered_kobo, change_kobo, net_amount_kobo, reference,
-          recorded_by, device_id, created_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+          recorded_by, device_id, created_at,deposit_id
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [
           crypto.randomUUID(),
           saleId,
@@ -976,6 +1051,7 @@ export async function createSale(
           auth.user.id,
           auth.deviceId,
           now,
+          leg.depositId,
         ],
       );
     }
@@ -1205,7 +1281,7 @@ export async function voidSale(
 
     const originalSalePayments = await tx.all<SalePaymentRow>(
       `SELECT sp.*, NULL AS recorded_by_name
-      FROM sale_payments sp
+      FROM effective_payments sp
       WHERE sp.sale_id = ? AND sp.payment_kind = 'sale_payment'
       ORDER BY sp.created_at ASC, sp.id ASC`,
       [saleId],

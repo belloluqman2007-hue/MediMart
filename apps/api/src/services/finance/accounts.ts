@@ -36,7 +36,7 @@ async function accountTotals(db: SqlExecutor, supplierId: string) {
         COALESCE((SELECT SUM(po.total_kobo) FROM purchase_orders po WHERE po.supplier_id = ? AND po.status != 'cancelled'), 0) AS total_ordered_value,
         (SELECT COUNT(*) FROM purchase_orders po WHERE po.supplier_id = ? AND po.status IN ('draft','ordered','partially_received')) AS open_purchase_order_count,
         COALESCE((
-          SELECT SUM(gri.total_cost_kobo) FROM goods_receipt_items gri
+          SELECT SUM(gri.total_cost_kobo-gri.returned_cost) FROM net_receipt_items gri
           JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
           WHERE gr.supplier_id = ?
         ), 0) AS total_goods_received,
@@ -121,6 +121,8 @@ async function statementEntries(db: SqlExecutor, supplierId: string, from: strin
     FROM goods_receipts gr JOIN purchase_orders po ON po.id = gr.purchase_order_id
     WHERE gr.supplier_id = ? AND gr.received_date >= ? AND gr.received_date <= ?
     UNION ALL
+    SELECT r.id,substr(r.created_at,1,10),r.created_at,'purchase_return',gr.receipt_number,'Purchase return · '||r.reason,0,r.amount,NULL FROM purchase_returns r JOIN goods_receipt_items i ON i.id=r.item_id JOIN goods_receipts gr ON gr.id=i.goods_receipt_id WHERE gr.supplier_id=? AND substr(r.created_at,1,10) BETWEEN ? AND ?
+    UNION ALL
     SELECT sp.id, sp.paid_at AS date, sp.created_at,
       CASE WHEN sp.payment_kind = 'reversal' THEN 'payment_reversal' ELSE 'payment' END AS type,
       sp.payment_number AS reference,
@@ -131,7 +133,7 @@ async function statementEntries(db: SqlExecutor, supplierId: string, from: strin
     FROM supplier_payments sp
     WHERE sp.supplier_id = ? AND sp.paid_at >= ? AND sp.paid_at <= ?
     ORDER BY date ASC, created_at ASC, id ASC`,
-    [supplierId, from, to, supplierId, from, to],
+    [supplierId, from, to, supplierId, from, to, supplierId, from, to],
   );
 }
 
@@ -140,12 +142,12 @@ async function openingBalance(db: SqlExecutor, supplierId: string, from: string)
     await db.all<{ received: number; paid: number; reversed: number }>(
       `SELECT
         COALESCE((SELECT SUM(gr.received_value_kobo) FROM goods_receipts gr
-          WHERE gr.supplier_id = ? AND gr.received_date < ?), 0) AS received,
+          WHERE gr.supplier_id = ? AND gr.received_date < ?), 0)-COALESCE((SELECT SUM(r.amount) FROM purchase_returns r JOIN goods_receipt_items i ON i.id=r.item_id JOIN goods_receipts gr ON gr.id=i.goods_receipt_id WHERE gr.supplier_id=? AND substr(r.created_at,1,10)<?),0) AS received,
         COALESCE((SELECT SUM(sp.amount_kobo) FROM supplier_payments sp
           WHERE sp.supplier_id = ? AND sp.payment_kind = 'payment' AND sp.paid_at < ?), 0) AS paid,
         COALESCE((SELECT SUM(sp.amount_kobo) FROM supplier_payments sp
           WHERE sp.supplier_id = ? AND sp.payment_kind = 'reversal' AND sp.paid_at < ?), 0) AS reversed`,
-      [supplierId, from, supplierId, from, supplierId, from],
+      [supplierId, from, supplierId, from, supplierId, from, supplierId, from],
     )
   )[0]!;
   return Number(row.received) - (Number(row.paid) - Number(row.reversed));
@@ -274,7 +276,7 @@ function supplierBalanceBaseSql(where: string[]) {
   const clause = `WHERE ${where.join(' AND ')}`;
   return `SELECT s.id AS supplier_id, s.name AS supplier_name, s.contact_person, s.phone, s.status,
     COALESCE((
-      SELECT SUM(gri.total_cost_kobo) FROM goods_receipt_items gri
+      SELECT SUM(gri.total_cost_kobo-gri.returned_cost) FROM net_receipt_items gri
       JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id WHERE gr.supplier_id = s.id
     ), 0) AS total_goods_received,
     COALESCE((
@@ -283,7 +285,7 @@ function supplierBalanceBaseSql(where: string[]) {
       SELECT SUM(sp.amount_kobo) FROM supplier_payments sp WHERE sp.supplier_id = s.id AND sp.payment_kind = 'reversal'
     ), 0) AS net_paid,
     COALESCE((
-      SELECT SUM(gri.total_cost_kobo) FROM goods_receipt_items gri
+      SELECT SUM(gri.total_cost_kobo-gri.returned_cost) FROM net_receipt_items gri
       JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id WHERE gr.supplier_id = s.id
     ), 0) - (
       COALESCE((SELECT SUM(sp.amount_kobo) FROM supplier_payments sp WHERE sp.supplier_id = s.id AND sp.payment_kind = 'payment'), 0)
@@ -291,7 +293,7 @@ function supplierBalanceBaseSql(where: string[]) {
     ) AS outstanding_kobo,
     (
       SELECT COUNT(*) FROM purchase_orders po WHERE po.supplier_id = s.id AND (
-        COALESCE((SELECT SUM(gri.total_cost_kobo) FROM goods_receipt_items gri JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id WHERE gr.purchase_order_id = po.id), 0)
+        COALESCE((SELECT SUM(gri.total_cost_kobo-gri.returned_cost) FROM net_receipt_items gri JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id WHERE gr.purchase_order_id = po.id), 0)
         - COALESCE((SELECT SUM(CASE WHEN a.direction = 'apply' THEN a.amount_kobo ELSE -a.amount_kobo END) FROM supplier_payment_allocations a WHERE a.purchase_order_id = po.id), 0)
       ) > 0
     ) AS outstanding_invoice_count,

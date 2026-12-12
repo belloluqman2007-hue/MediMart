@@ -24,7 +24,7 @@ export async function listSupplierInvoices(
   }>(
     `SELECT po.id, po.reference_number, po.status, po.expected_delivery_date, po.total_kobo,
       COALESCE((
-        SELECT SUM(gri.total_cost_kobo) FROM goods_receipt_items gri
+        SELECT SUM(gri.total_cost_kobo-gri.returned_cost) FROM net_receipt_items gri
         JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
         WHERE gr.purchase_order_id = po.id
       ), 0) AS received_value,

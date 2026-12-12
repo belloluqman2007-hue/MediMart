@@ -19,6 +19,7 @@ import { assertPermission, likePattern, paginate, todayIso } from '../inventory/
 import { nextSequenceCode, operationHash, readShopSettings } from './common';
 
 export type CustomerAggregateRow = {
+  wholesale_discount: number | null;
   id: string;
   code: string;
   full_name: string;
@@ -40,7 +41,7 @@ export type CustomerAggregateRow = {
 
 export const customerSelect = `
   SELECT
-    c.id, c.code, c.full_name, c.phone, c.email, c.address, c.notes, c.credit_limit_kobo, c.status,
+    c.wholesale_discount,c.id, c.code, c.full_name, c.phone, c.email, c.address, c.notes, c.credit_limit_kobo, c.status,
     c.created_at, c.updated_at,
     (SELECT COUNT(*) FROM sales s WHERE s.customer_id = c.id AND s.status != 'voided') AS sales_count,
     COALESCE((SELECT SUM(s.total_kobo) FROM sales s WHERE s.customer_id = c.id AND s.status != 'voided'), 0)
@@ -55,6 +56,7 @@ export function mapCustomerSummary(row: CustomerAggregateRow): CustomerSummary {
   return {
     id: row.id,
     code: row.code,
+    wholesaleDiscount: row.wholesale_discount,
     fullName: row.full_name,
     phone: row.phone,
     email: row.email,

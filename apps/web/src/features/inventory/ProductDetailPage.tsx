@@ -1,3 +1,4 @@
+import { WholesaleEditor } from '../sales/Operations';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -312,6 +313,7 @@ export function ProductDetailPage() {
         </div>
       </section>
 
+      {canEdit && <WholesaleEditor product={data} />}
       <section className="card inventory-card">
         <div className="card-heading">
           <div>
