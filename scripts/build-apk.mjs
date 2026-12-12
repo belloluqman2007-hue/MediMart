@@ -69,11 +69,15 @@ const tasks = profile === 'debug' ? ['assembleDebug'] : ['assembleRelease'];
 // Node does not launch Windows .bat files directly via execFileSync (EINVAL). Invoke the
 // checked-in wrapper through cmd.exe on Windows; arguments here are fixed build flags only.
 if (isWindows) {
-  execFileSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', gradle, '--no-daemon', ...tasks], {
-    cwd: join(root, 'apps', 'web', 'android'),
-    stdio: 'inherit',
-    env: process.env,
-  });
+  execFileSync(
+    process.env.ComSpec || 'cmd.exe',
+    ['/d', '/s', '/c', gradle, '--no-daemon', ...tasks],
+    {
+      cwd: join(root, 'apps', 'web', 'android'),
+      stdio: 'inherit',
+      env: process.env,
+    },
+  );
 } else {
   execFileSync(gradle, ['--no-daemon', ...tasks], {
     cwd: join(root, 'apps', 'web', 'android'),
