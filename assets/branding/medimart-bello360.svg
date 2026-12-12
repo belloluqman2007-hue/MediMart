@@ -23,6 +23,6 @@
   <text x="645" y="283" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="66" font-weight="800" letter-spacing="1">
     <tspan fill="#fff">BELLO</tspan><tspan fill="#F4C542">360</tspan>
   </text>
-  <text x="645" y="365" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size=" thirty" font-size="30" font-weight="600" letter-spacing="1.2" fill="#17366D">Smart Business. Better Life.</text>
+  <text x="645" y="365" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="600" letter-spacing="1.2" fill="#17366D">Smart Business. Better Life.</text>
   <path d="M455 385Q645 405 835 385" fill="none" stroke="url(#green)" stroke-width="7" stroke-linecap="round"/>
 </svg>
