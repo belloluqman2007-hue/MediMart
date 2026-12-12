@@ -1,4 +1,4 @@
-# API reference (Phases 1–6, verified against the routes in Phase 7)
+# API reference (Phases 1–8, including the Phase 4 hardware routes)
 
 Base path: `/api`. All important write inputs use strict shared Zod schemas. Send
 `Content-Type: application/json`; request-body limit is 64 KiB. Responses are
@@ -225,6 +225,93 @@ copy beside the live database. In production (non-desktop) the endpoint refuses 
 Unsynchronized offline records live on the phones, not in the database, so a restore cannot lose
 them.
 
+## Hardware, CCTV and power protection (Phase 4)
+
+Every endpoint below is authenticated, CSRF/origin-protected and branch-scoped by the same
+`X-MediMart-Branch` rule as the rest of the API.
+
+### Barcodes
+
+| Method / path                                  | Permission        | Purpose                                                                |
+| ---------------------------------------------- | ----------------- | ---------------------------------------------------------------------- |
+| `GET /hardware/barcodes/:productId`            | `hardware.view`   | The product's primary catalogue code plus every additional code        |
+| `GET /hardware/barcodes/:productId/label`      | `hardware.view`   | Label payload and whether the stored code is a printable symbology     |
+| `POST /hardware/barcodes`                      | `hardware.manage` | Assign an additional EAN-13/EAN-8/UPC-A/Code 128 code                  |
+| `POST /hardware/barcodes/:productId/generate`  | `hardware.manage` | Generate a free internal EAN-13 (reserved `20…` prefix)                |
+| `DELETE /hardware/barcodes/:productId/:codeId` | `hardware.manage` | Remove an additional code (the primary code is changed on the product) |
+| `GET /pos/barcode-lookup?code=`                | `pos.access`      | Resolve any assigned code to a product; returns how it was matched     |
+
+Duplicate prevention is structural, not advisory: `product_barcodes.code` is `UNIQUE COLLATE
+NOCASE` and `products.barcode` already has a partial unique index. A bad EAN/UPC check digit is
+refused with `BARCODE_INVALID` before anything is written; an existing holder produces
+`BARCODE_IN_USE` naming the other product. Assignments are immutable (a trigger refuses `UPDATE`);
+correction is remove-and-re-assign, both audited.
+
+### Printing
+
+| Method / path                        | Permission        | Purpose                                                                     |
+| ------------------------------------ | ----------------- | --------------------------------------------------------------------------- |
+| `GET /hardware/printing`             | `hardware.view`   | Shop details, receipt preferences and saved printer profiles                |
+| `GET /hardware/printing/preferences` | `hardware.view`   | Just the receipt preferences (used by the POS)                              |
+| `PUT /hardware/printing/preferences` | `hardware.view`   | Save paper class, roll width, copies and printed sections                   |
+| `GET /hardware/printers`             | `hardware.view`   | Named printer profiles                                                      |
+| `POST /hardware/printers`            | `hardware.manage` | Create/update a profile; one default per paper class                        |
+| `DELETE /hardware/printers/:id`      | `hardware.manage` | Remove a profile                                                            |
+| `POST /hardware/print-jobs`          | `hardware.view`   | Record a print that was sent (`sale_receipt`, `printer_test`, `a4_invoice`) |
+| `GET /hardware/print-jobs`           | `hardware.view`   | Recent print evidence                                                       |
+
+Printing itself is a browser operation through the operating system's print dialog, so a USB or
+Bluetooth thermal printer or a shared A4 printer needs no driver code here. The API stores the
+_profile_ and the _record_; it never claims to know whether paper emerged. `print_jobs` is
+append-only.
+
+### Workstations (multiple monitors)
+
+| Method / path                           | Permission        | Purpose                                                          |
+| --------------------------------------- | ----------------- | ---------------------------------------------------------------- |
+| `GET /hardware/workstations`            | `hardware.view`   | Screens registered for the caller's branches                     |
+| `POST /hardware/workstations`           | `hardware.manage` | Register a screen: name, in-app path, role, `operator`/`display` |
+| `PUT /hardware/workstations/:id`        | `hardware.manage` | Rename, re-role, or enable/disable a screen                      |
+| `DELETE /hardware/workstations/:id`     | `hardware.manage` | Remove a screen record                                           |
+| `POST /hardware/workstations/heartbeat` | authenticated     | A display tab announces itself; never grants a write capability  |
+
+An `operator` screen holds the signed-in cashier's session and may complete a sale. A `display`
+screen is a read-only window on the same live data through the same API, connection and session.
+Every sale carries an `operationId`, so a double submit collapses instead of creating a second
+transaction.
+
+### CCTV linkage
+
+| Method / path                      | Permission    | Purpose                                                        |
+| ---------------------------------- | ------------- | -------------------------------------------------------------- |
+| `GET /cctv/systems`                | `cctv.view`   | Registered recorders and their cameras                         |
+| `POST /cctv/systems`               | `cctv.manage` | Register a recorder: cameras, clock offset, retention          |
+| `PUT /cctv/systems/:id`            | `cctv.manage` | Update the description and camera list                         |
+| `DELETE /cctv/systems/:id`         | `cctv.manage` | Remove a system that has no access history                     |
+| `POST /cctv/sales/:saleId/footage` | `cctv.view`   | Corrected recorder times, channels and retention for one sale  |
+| `GET /cctv/access-log`             | `cctv.audit`  | Append-only log of who reviewed which footage, and why         |
+| `GET /cctv/timeline?date=`         | `cctv.view`   | A day's sale timestamps and references for a recorder timeline |
+
+MediMart does **not** record, stream, proxy or store video and cannot read a recorder's API. The
+linkage stores which recorder and channels to open and the recorder-clock window (sale time ±
+30/90 seconds, shifted by the configured `clockOffsetSeconds`), plus `retentionDays` so the
+response can say when footage has likely been overwritten. Each footage request writes a
+`cctv_access_logs` row naming the user, sale, purpose and request id.
+
+### Power protection
+
+| Method / path                 | Permission     | Purpose                                                          |
+| ----------------------------- | -------------- | ---------------------------------------------------------------- |
+| `GET /power`                  | `power.view`   | Configuration, recent events and the live database safety status |
+| `PUT /power`                  | `power.manage` | Inverter/battery/solar record, safe-shutdown advice              |
+| `GET /power/events`           | `power.view`   | Append-only event journal                                        |
+| `POST /power/events`          | `power.view`   | Record a battery-low notice                                      |
+| `POST /power/integrity-check` | `power.manage` | Run `PRAGMA integrity_check` and journal the result              |
+
+`safety` reports the pragmas the running connection actually has (`journal_mode`,
+`synchronous`, `foreign_keys`, `busy_timeout`), the last clean exit, and the number of unclean
+startups journaled.
+
 ## Main payload shapes
 
 First owner:
@@ -349,6 +436,9 @@ Representative machine codes (the full list lives in the service layer):
 - **Finance:** `PURCHASE_NOT_DRAFT`, `RECEIVE_EXCEEDS_ORDER`, `BATCH_COST_MISMATCH`,
   `DUPLICATE_PAYMENT_REFERENCE`, `EXPENSE_ALREADY_REVERSED`, `BACKUP_CORRUPT`,
   `BACKUP_NAME_INVALID`, `RESTORE_REQUIRES_STOP`.
+- **Hardware/CCTV/power:** `BARCODE_INVALID`, `BARCODE_IN_USE`, `BARCODE_IS_PRIMARY`,
+  `BARCODE_MISSING`, `BARCODE_GENERATION_FAILED`, `PRINTER_NOT_FOUND`, `WORKSTATION_NOT_FOUND`,
+  `CCTV_NOT_FOUND`, `CCTV_CHANNEL_DUPLICATE`, `CCTV_IN_USE`.
 - **Sync:** `OPERATION_CONFLICT`, `SYNC_ATTEMPTS_EXHAUSTED`, `DEVICE_REVOKED`, `STOCK_CONFLICT`,
   `DEBT_CONFLICT`, `SALE_CONFLICT`, `EXPENSE_CONFLICT`, `PURCHASE_CONFLICT`.
 
@@ -358,6 +448,8 @@ corresponding successful-action audit.
 
 ## Boundaries
 
+Hardware boundaries: MediMart does not spool raw ESC/POS to a network printer, does not integrate
+with a DVR/NVR vendor API, and does not record video. Barcode labels print through the browser.
 Role editing, user disabling/reset administration, full pagination/filtering beyond the provided
 query parameters, expired-session cleanup jobs and account recovery are not implemented. The
 tables/authorization checks prepare for them. Synchronization requires a live server session to

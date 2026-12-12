@@ -162,6 +162,28 @@ export const operationSchema = z
         'stock_transfer_items',
         'backup_run',
         'backup_runs',
+        /*
+         * Phase 4 hardware records are configuration and evidence, not business payloads a phone
+         * may replay. A barcode assignment identifies a physical label, a print job is proof of what
+         * was sent, a CCTV access row is an audit trail, and a workstation or power event is
+         * infrastructure. None may enter the generic outbox.
+         */
+        'product_barcode',
+        'product_barcodes',
+        'printer_profile',
+        'printer_profiles',
+        'print_job',
+        'print_jobs',
+        'workstation',
+        'workstations',
+        'cctv_system',
+        'cctv_systems',
+        'cctv_camera',
+        'cctv_cameras',
+        'cctv_access_log',
+        'cctv_access_logs',
+        'power_event',
+        'power_events',
       ].includes(op.entityType)
     ) {
       ctx.addIssue({

@@ -1,6 +1,8 @@
 import { resolve } from 'node:path';
 import { openNodeDatabase } from '@medimart/database/node';
 import { migrate } from '@medimart/database';
+import { readSetting, writeSetting } from '@medimart/database';
+import type { Database } from '@medimart/database';
 import { createApp } from './app';
 import { loadConfig } from './config';
 import {
@@ -10,10 +12,62 @@ import {
 } from './services/backup';
 // Restrict new DB/WAL/SHM files and private configuration on POSIX systems.
 process.umask(0o077);
+
+/**
+ * Power-loss bookkeeping (Phase 4).
+ *
+ * A shop computer on an inverter does not always get to shut down. The honest way to detect that is
+ * a marker this process leaves behind while it runs and replaces when it stops:
+ *
+ * - `runtime_state = 'running'` is written at startup;
+ * - a graceful stop writes `'clean'`.
+ *
+ * If the next startup finds `'running'`, the previous run died without closing the database — the
+ * signature of a power cut, a pulled plug or a killed process. That fact is journaled as an
+ * `unclean_startup` power event so an owner can see it in the application rather than infer it from
+ * a support call. The journal is *evidence*, not a repair: SQLite's WAL replay is what keeps the
+ * database consistent, and this code never "fixes" anything by deleting rows.
+ */
+const RUNTIME_STATE_KEY = 'runtime_state';
+
+async function noteStartupState(db: Database) {
+  try {
+    const previous = await readSetting<string>(db, RUNTIME_STATE_KEY);
+    if (previous === 'running')
+      await db.run('INSERT INTO power_events (id,event,detail) VALUES (?,?,?)', [
+        crypto.randomUUID(),
+        'unclean_startup',
+        'The previous session did not shut down cleanly (possible power loss). SQLite WAL recovery kept the database consistent.',
+      ]);
+    await writeSetting(db, RUNTIME_STATE_KEY, 'running');
+  } catch (error) {
+    // Never refuse to start because the marker could not be written; the database still opens.
+    console.error(
+      `Startup state could not be recorded: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/** Write the clean marker, flush the WAL, then close. Order matters: marker last on failure. */
+async function shutdownDatabase(db: Database) {
+  try {
+    await db.run('PRAGMA wal_checkpoint(TRUNCATE)');
+  } catch {
+    // A checkpoint failure is not fatal; the WAL is still replayed on the next open.
+  }
+  try {
+    await writeSetting(db, RUNTIME_STATE_KEY, 'clean');
+  } catch {
+    // Ignore: the database is about to close regardless.
+  }
+  await db.close();
+}
+
 const config = loadConfig();
 const db = openNodeDatabase(config.databasePath);
 try {
   await migrate(db);
+  await noteStartupState(db);
   const app = createApp(db, config, resolve(process.cwd(), 'apps/web/dist'));
   const server = app.listen(config.port, config.host, () => {
     console.log(
@@ -64,7 +118,7 @@ try {
     console.log('MediMart is shutting down.');
     const deadline = setTimeout(() => process.exit(1), 10_000).unref();
     server.close(() => {
-      void db.close().then(() => {
+      void shutdownDatabase(db).then(() => {
         clearTimeout(deadline);
         process.exit(0);
       });
@@ -74,7 +128,7 @@ try {
   process.on('SIGINT', stop);
   server.on('error', (error) => {
     console.error(`Server startup failed: ${error.message}`);
-    void db.close().finally(() => process.exit(1));
+    void shutdownDatabase(db).finally(() => process.exit(1));
   });
 } catch (error) {
   console.error(

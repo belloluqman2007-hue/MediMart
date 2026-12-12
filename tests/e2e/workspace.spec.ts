@@ -65,12 +65,13 @@ test('controlled first-owner setup works from the UI', async ({ page }) => {
   await expectDashboard(page, 'Browser');
   expect((await page.request.get('/api/auth/session')).status()).toBe(200);
 });
-test('dashboard is honest, responsive, and has all 23 navigation entries', async ({ page }) => {
+test('dashboard is honest, responsive, and has all 24 navigation entries', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
   await expectDashboard(page);
-  await expect(page.locator('.sidebar-nav a')).toHaveCount(23);
+  // Phase 4 adds the Hardware workspace as a 24th destination.
+  await expect(page.locator('.sidebar-nav a')).toHaveCount(24);
   // A signed-out visitor sees four locked cards, never real business figures.
   await expect(
     page.getByRole('region', { name: 'Today at a glance' }).locator('.stat-card.is-locked'),
@@ -473,6 +474,129 @@ test('owner opens the Phase 5 purchasing and finance workspaces without runtime 
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     await page.waitForLoadState('networkidle');
   }
+  expect(errors).toEqual([]);
+});
+
+test('owner generates an in-store barcode, prints shelf labels, and scans it at the POS', async ({
+  page,
+}) => {
+  // Phase 4 acceptance, end to end: catalogue → generated EAN-13 → label sheet → POS scan → sale.
+  test.setTimeout(150_000);
+  // Runs after the password-change journey above, so it must use the rotated credential.
+  await signIn(page, postChangeOwner);
+  const stamp = Date.now().toString().slice(-6);
+  await page.goto('/#/inventory/products');
+  await page.getByRole('link', { name: 'Add product', exact: true }).click();
+  await page.getByLabel('Product name', { exact: true }).fill(`Hardware Label Product ${stamp}`);
+  await page.getByRole('combobox', { name: /Base unit/ }).selectOption({ label: 'Tablet (tab)' });
+  await page.getByLabel('Purchase cost (₦)').fill('120.00');
+  await page.getByLabel('Selling price (₦)').fill('200.00');
+  await page.getByLabel('Reorder level').fill('10');
+  await page.getByRole('button', { name: 'Add product', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: `Hardware Label Product ${stamp}`, exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole('link', { name: 'Receive stock', exact: true }).last().click();
+  await page.getByLabel('Quantity received').fill('20');
+  await page.getByLabel('Cost per unit (₦)').fill('120.00');
+  await page.getByLabel('Batch number').fill(`HW-${stamp}`);
+  await page
+    .getByLabel('Expiry date')
+    .fill(new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10));
+  await page.getByRole('button', { name: 'Record receipt' }).click();
+  await expect(page.getByRole('heading', { name: 'Stock received', exact: true })).toBeVisible();
+
+  // Barcode workspace: a product with no code offers generation rather than a dead-end error.
+  await page.goto('/#/hardware/barcodes');
+  await page
+    .getByLabel('Search products for barcode management')
+    .fill(`Hardware Label Product ${stamp}`);
+  await page.getByRole('button', { name: 'Select' }).first().click();
+  await expect(page.getByText('No code yet', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Generate EAN-13' }).click();
+  await expect(page.locator('.barcode-label-code').first()).toBeVisible();
+  const code = (await page.locator('.barcode-label-code').first().innerText()).trim();
+  // Reserved in-store prefix, valid 13-digit EAN-13 with a check digit.
+  expect(code).toMatch(/^20\d{11}$/);
+  const digits = code.split('').map(Number);
+  const sum = digits
+    .slice(0, 12)
+    .reduce((total, digit, index) => total + digit * (index % 2 === 0 ? 1 : 3), 0);
+  expect((10 - (sum % 10)) % 10).toBe(digits[12]);
+
+  await page.getByLabel('Label copies').fill('8');
+  await expect(page.getByRole('heading', { name: 'Label sheet preview' })).toBeVisible();
+  // One preview label plus the 8-label sheet (the sheet is capped at 60 on screen).
+  await expect(page.locator('.barcode-label').first()).toBeVisible();
+  await expect(page.getByText('8 labels · EAN13', { exact: true })).toBeVisible();
+  await expect(page.locator('.barcode-label svg.barcode-symbol').first()).toBeVisible();
+
+  // The same generated code — not the catalogue SKU — has to ring up at the till.
+  await page.goto('/#/pos');
+  await page.getByLabel('Scan barcode or SKU').fill(code);
+  await page.keyboard.press('Enter');
+  // The catalogue button reflects the cart ("1 in cart") and the cart line holds the product.
+  await expect(
+    page.getByRole('button', { name: `Add Hardware Label Product ${stamp} to cart` }),
+  ).toContainText('1 in cart');
+  await expect(page.locator('.pos-cart-lines')).toContainText(`Hardware Label Product ${stamp}`);
+  await expect(page.locator('.pos-cart-lines')).toContainText('₦200.00');
+});
+
+test('owner configures receipt printing, extra screens, a CCTV recorder and power protection', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  // Runs after the password-change journey above, so it must use the rotated credential.
+  await signIn(page, postChangeOwner);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+
+  // Receipt printing: preferences persist and a printer profile can be saved.
+  await page.goto('/#/hardware/printers');
+  await expect(page.getByRole('heading', { name: 'Receipt printers', exact: true })).toBeVisible();
+  await page.getByLabel('Printer name on receipts').fill('Counter thermal 80mm');
+  await page.getByLabel('Copies per receipt').selectOption({ label: '2 copies' });
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /saved/i }).first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Copies per receipt')).toHaveValue('2');
+  await page.getByLabel('New printer name').fill('Back-office A4');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByText('Back-office A4')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test slip preview' })).toBeVisible();
+
+  // Multiple monitors: register a read-only display screen beside the till.
+  await page.goto('/#/hardware/workstations');
+  await expect(page.getByRole('heading', { name: 'Multiple monitors', exact: true })).toBeVisible();
+  await page.getByLabel('Screen name').fill('Shop-front display');
+  await page
+    .getByRole('button', { name: /Register|Add screen/ })
+    .first()
+    .click();
+  await expect(page.getByText('Shop-front display')).toBeVisible();
+  await expect(page.getByText(/read-only/i).first()).toBeVisible();
+
+  // CCTV: a four-camera recorder is registered with an explicit honest boundary.
+  await page.goto('/#/hardware/cctv');
+  await expect(page.getByRole('heading', { name: 'CCTV integration', exact: true })).toBeVisible();
+  await expect(page.getByText(/does not record, stream/i)).toBeVisible();
+  await page.getByRole('button', { name: 'Register a CCTV system' }).click();
+  await page.getByLabel('System name').fill('Shop DVR (4 cameras)');
+  await page
+    .getByRole('button', { name: /Save|Register/ })
+    .last()
+    .click();
+  await expect(page.getByText('Shop DVR (4 cameras)')).toBeVisible();
+  await expect(page.getByText('Channel 1 · Checkout', { exact: true })).toBeVisible();
+  await expect(page.getByText('Channel 4 · Back', { exact: true })).toBeVisible();
+
+  // Power: the screen reports the pragmas the running database actually has.
+  await page.goto('/#/hardware/power');
+  await expect(page.getByRole('heading', { name: 'Power backup', exact: true })).toBeVisible();
+  await expect(page.getByText(/write-ahead log|wal/i).first()).toBeVisible();
+
   expect(errors).toEqual([]);
 });
 

@@ -20,6 +20,7 @@ import {
   ScrollText,
   CloudCog,
   Settings2,
+  HardDrive,
   type LucideIcon,
 } from 'lucide-react';
 import type { Permission } from '@medimart/shared';
@@ -207,6 +208,14 @@ export const navigation: NavigationItem[] = [
     permission: 'branches.view',
     group: 'Administration',
     description: 'Locations, staff and stock transfers.',
+  },
+  {
+    path: '/hardware',
+    label: 'Hardware',
+    icon: HardDrive,
+    permission: 'hardware.view',
+    group: 'Administration',
+    description: 'Scanners, printers, extra screens, CCTV and power backup.',
   },
   {
     path: '/settings',

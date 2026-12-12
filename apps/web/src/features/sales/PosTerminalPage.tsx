@@ -56,6 +56,8 @@ import { ReceiptDocument, type ReceiptPrintMode } from './ReceiptView';
 import { SalesAccessGate } from './SalesAccessGate';
 import { cacheCatalog, offlineAvailable, saveOfflineRecord } from '../../platform/offline';
 import { CameraScanButton, CameraScanner } from '../../components/CameraScanner';
+import { printWithPreferences } from '../../lib/print';
+import { defaultReceiptPreferences, type ReceiptPreferences } from '@medimart/shared';
 
 type CartLine = {
   key: string;
@@ -195,6 +197,12 @@ export function PosTerminalPage() {
   const [completedSale, setCompletedSale] = useState<SaleDetail | null>(null);
   const [receiptMode, setReceiptMode] = useState<ReceiptPrintMode>('thermal');
 
+  // Phase 4: the shop's receipt-printer profile, so a completed sale prints on the right paper.
+  const [printPreferences, setPrintPreferences] =
+    useState<ReceiptPreferences>(defaultReceiptPreferences);
+  const [printing, setPrinting] = useState(false);
+  const [scanNotice, setScanNotice] = useState<string | null>(null);
+
   // Quick customer creation modal
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [newCustName, setNewCustName] = useState('');
@@ -238,6 +246,24 @@ export function PosTerminalPage() {
     if (!offlineAvailable(runtime) || !catalog.data || connection !== 'online') return;
     void cacheCatalog(runtime, bootstrap.data?.shop.businessName ?? 'MediMart', catalog.data.items);
   }, [runtime, connection, catalog.data, bootstrap.data]);
+
+  useEffect(() => {
+    if (!canAccess) return;
+    let active = true;
+    api
+      .request<ReceiptPreferences>('/api/hardware/printing/preferences')
+      .then((preferences) => {
+        if (!active) return;
+        setPrintPreferences(preferences);
+        setReceiptMode(preferences.printerKind === 'a4' ? 'standard' : 'thermal');
+      })
+      .catch(() => {
+        // Printing settings are a convenience: the POS still works with the default profile.
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, canAccess]);
 
   const customersState = useAsync(
     () =>
@@ -315,16 +341,46 @@ export function PosTerminalPage() {
     setCheckoutError(null);
   }
 
-  /** Add one product to the cart by barcode/SKU. Used by the keyboard and camera paths. */
+  /**
+   * Add one product to the cart by barcode/SKU. Used by the keyboard and camera paths.
+   *
+   * The catalogue code is tried first. If it does not match, the Phase 4 barcode table is asked:
+   * a shelf label generated for this product is a real, scannable code that must find it too.
+   */
   async function scanProductCode(code: string) {
     const trimmed = code.trim();
     if (!trimmed) return;
     setScanning(true);
+    setScanNotice(null);
     try {
-      const response = await api.request<{ product: PosProduct }>(
-        `/api/pos/lookup${buildQuery({ code: trimmed })}`,
-      );
-      addProductToCart(response.product);
+      let product: PosProduct | null = null;
+      try {
+        const response = await api.request<{ product: PosProduct | null }>(
+          `/api/pos/lookup${buildQuery({ code: trimmed })}`,
+        );
+        product = response.product;
+      } catch (caught) {
+        // A genuine 404 is not an error worth a toast; a network failure still is.
+        if (!(caught instanceof ApiClientError) || caught.status !== 404) throw caught;
+      }
+      if (!product) {
+        const assigned = await api.request<{
+          product: { id: string } | null;
+          matchedOn: string | null;
+        }>(`/api/pos/barcode-lookup${buildQuery({ code: trimmed })}`);
+        if (assigned.product) {
+          const found = await api.request<Paginated<PosProduct>>(
+            `/api/pos/products${buildQuery({ search: trimmed, pageSize: 5 })}`,
+          );
+          product = found.items.find((item) => item.id === assigned.product!.id) ?? null;
+        }
+      }
+      if (!product) {
+        setScanNotice(`No active product in this branch carries the code ${trimmed}.`);
+        setScanCode('');
+        return;
+      }
+      addProductToCart(product);
       setScanCode('');
       scanInputRef.current?.focus();
     } catch (caught) {
@@ -674,6 +730,7 @@ export function PosTerminalPage() {
           : {}),
       });
       setCompletedSale(sale);
+      if (printPreferences.autoPrintAfterSale) void printReceipt(sale);
       if (prescriptionId || location.search) navigate('/pos', { replace: true });
       resetSaleWorkspace();
       catalog.reload();
@@ -694,6 +751,29 @@ export function PosTerminalPage() {
       }
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  /** Print the completed receipt through the shop's configured printer profile. */
+  async function printReceipt(sale: SaleDetail) {
+    setPrinting(true);
+    try {
+      const outcome = await printWithPreferences(printPreferences);
+      // The record is evidence of what was sent, not proof of paper; it is best-effort offline.
+      try {
+        await api.request('/api/hardware/print-jobs', 'POST', {
+          printerKind: printPreferences.printerKind,
+          printerName: printPreferences.printerName,
+          copies: printPreferences.copies,
+          documentType: printPreferences.printerKind === 'a4' ? 'a4_invoice' : 'sale_receipt',
+          saleId: sale.id,
+          status: outcome === 'sent' ? 'printed' : 'failed',
+        });
+      } catch {
+        notify('The print was sent, but the print record could not be saved.', 'info');
+      }
+    } finally {
+      setPrinting(false);
     }
   }
 
@@ -786,6 +866,11 @@ export function PosTerminalPage() {
           </Button>
           <CameraScanButton onClick={() => setCameraOpen(true)} />
         </form>
+        {scanNotice && (
+          <p className="hardware-warning no-print" role="status">
+            {scanNotice}
+          </p>
+        )}
         <CameraScanner
           open={cameraOpen}
           onClose={() => setCameraOpen(false)}
@@ -1600,7 +1685,7 @@ export function PosTerminalPage() {
                   className={receiptMode === 'thermal' ? 'active' : ''}
                   onClick={() => setReceiptMode('thermal')}
                 >
-                  Thermal (80mm)
+                  Thermal ({printPreferences.thermalWidthMm}mm)
                 </button>
                 <button
                   type="button"
@@ -1610,7 +1695,12 @@ export function PosTerminalPage() {
                   Ordinary paper (A4)
                 </button>
               </div>
-              <Button type="button" variant="secondary" onClick={() => window.print()}>
+              <Button
+                type="button"
+                variant="secondary"
+                busy={printing}
+                onClick={() => void printReceipt(completedSale)}
+              >
                 <Printer size={15} /> Print
               </Button>
               <Link to={`/pos/receipts/${completedSale.id}`} className="button button-secondary">

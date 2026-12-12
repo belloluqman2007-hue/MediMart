@@ -1,4 +1,5 @@
 import { registerHealthcareRoutes } from './routes/healthcare';
+import { registerHardwareRoutes } from './routes/hardware';
 import express, { type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
@@ -147,7 +148,13 @@ export function createApp(
   }
   app.get('/api/health', async (_req, res) => {
     await db.all('SELECT 1');
-    res.json({ status: 'ok', database: 'ready', phase: 6, sync: 'offline_capture' });
+    res.json({
+      status: 'ok',
+      database: 'ready',
+      phase: 8,
+      sync: 'offline_capture',
+      hardware: ['barcode', 'receipt_printer', 'multi_monitor', 'cctv_linkage', 'power_backup'],
+    });
   });
   app.get('/api/auth/bootstrap-status', async (_req, res) => {
     res.json(await auth.bootstrapStatus());
@@ -368,6 +375,7 @@ export function createApp(
   registerHealthcareRoutes(app, db, auth);
   registerFinanceRoutes(app, db, auth);
   registerBranchRoutes(app, db, auth);
+  registerHardwareRoutes(app, db, auth);
   registerSyncRoutes(app, db, auth, config, {
     backupDirectory: resolve(options.paths?.backupDirectory ?? config.backupDir),
     databasePath: options.paths?.databasePath ?? config.databasePath,

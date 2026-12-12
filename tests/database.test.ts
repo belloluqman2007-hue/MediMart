@@ -62,6 +62,10 @@ describe('SQLite schema and migrations', () => {
       'branch_stock_balances',
       'branches',
       'categories',
+      // Phase 4 additions: CCTV linkage (systems, cameras and the append-only access log).
+      'cctv_access_logs',
+      'cctv_cameras',
+      'cctv_systems',
       // Phase 8 additions: append-only clinical corrections and bulk-import bookkeeping.
       'clinical_addenda',
       'consultations',
@@ -81,10 +85,15 @@ describe('SQLite schema and migrations', () => {
       'patients',
       'payment_corrections',
       'permissions',
+      // Phase 4 additions: power-event journal, printer profiles and print job evidence.
+      'power_events',
       'prescription_dispensing',
       'prescription_dispensing_allocations',
       'prescription_items',
       'prescriptions',
+      'print_jobs',
+      'printer_profiles',
+      'product_barcodes',
       'product_batches',
       'product_import_runs',
       'product_units',
@@ -118,6 +127,8 @@ describe('SQLite schema and migrations', () => {
       'user_sessions',
       'users',
       'wholesale_prices',
+      // Phase 4: extra monitors registered against one shop computer.
+      'workstations',
     ]);
     expect((await db.all('SELECT * FROM roles')).length).toBe(7);
     expect(await db.all('SELECT * FROM users')).toHaveLength(0);
@@ -415,8 +426,8 @@ describe('durable outbox and synchronization primitives (no sync engine)', () =>
     const internalTables = await db.all<{ name: string }>(
       "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
     );
-    // All internal tables, including the business operations ledgers.
-    expect(internalTables).toHaveLength(64);
+    // All internal tables, including the business operations ledgers and Phase 4 hardware tables.
+    expect(internalTables).toHaveLength(72);
     for (const { name: entityType } of internalTables) {
       expect(operationSchema.safeParse(op({ entityType })).success, entityType).toBe(false);
     }

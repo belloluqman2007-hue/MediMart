@@ -1,7 +1,7 @@
 import { CorrectPayment } from '../sales/Operations';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Ban, Printer, RefreshCw, RotateCcw } from 'lucide-react';
+import { Ban, MonitorPlay, Printer, RefreshCw, RotateCcw } from 'lucide-react';
 import {
   debtStatusLabels,
   hasPermission,
@@ -20,6 +20,7 @@ import { Badge, Button, FormError, Modal, PageHeading } from '../../components/u
 import { formatDate, formatDateTime, formatMoney, useAsync } from '../inventory/lib';
 import { BackLink, ErrorBlock, Field, LoadingBlock, StatusBadge } from '../inventory/shared';
 import { SalesAccessGate } from './SalesAccessGate';
+import { CctvLinkDialog } from '../hardware/CctvLinkDialog';
 
 export function SaleDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -27,6 +28,8 @@ export function SaleDetailPage() {
   const allowed = Boolean(user && hasPermission(user.permissions, 'sales.view'));
   const canVoid = Boolean(user && hasPermission(user.permissions, 'sales.void'));
   const canRefund = Boolean(user && hasPermission(user.permissions, 'sales.refund'));
+  const canViewCctv = Boolean(user && hasPermission(user.permissions, 'cctv.view'));
+  const [cctvOpen, setCctvOpen] = useState(false);
 
   const state = useAsync(
     () => (allowed && id ? api.request<SaleDetail>(`/api/sales/${id}`) : Promise.resolve(null)),
@@ -170,6 +173,11 @@ export function SaleDetailPage() {
               <Link to={`/pos/receipts/${sale.id}`} className="button button-secondary">
                 <Printer size={15} /> View &amp; print receipt
               </Link>
+              {canViewCctv && (
+                <Button variant="secondary" onClick={() => setCctvOpen(true)}>
+                  <MonitorPlay size={15} /> Find in CCTV
+                </Button>
+              )}
               {canRefund && eligibleForRefund && (
                 <Button variant="secondary" onClick={() => openRefundModal(sale)}>
                   <RotateCcw size={15} /> Process refund
@@ -184,6 +192,10 @@ export function SaleDetailPage() {
           )
         }
       />
+
+      {sale && (
+        <CctvLinkDialog open={cctvOpen} onClose={() => setCctvOpen(false)} saleId={sale.id} />
+      )}
 
       {state.loading && !sale ? (
         <LoadingBlock label="Loading sale details…" />

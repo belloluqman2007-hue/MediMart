@@ -2,7 +2,7 @@
 
 **Business, in good health.** A local-first foundation for pharmacy, mini-mart, and patient-management software.
 
-> **Phases 1–7 complete — ready for review, not business use yet.** Inventory, POS/sales, debts, patient records, consultations, prescriptions/dispensing, purchasing, goods receiving, supplier payments, expenses, separated financial reporting, offline capture and synchronization, and verified backup/restore are implemented. Phase 7 unified stock valuation on actual batch acquisition costs, rebuilt the Windows packaging so it carries the full runtime and verified native addons, updated [docs/API.md](docs/API.md), and added GitHub Actions workflows that build and smoke-test the **Android APK** and the **Windows application** on real Windows/Android CI runners. **Read the honest limits before relying on this:** no physical Android phone or target HP laptop has been tested in this environment. See the [Phase 7 report](docs/PHASE_7_REPORT.md).
+> **Phases 1–8 complete — ready for review, not business use yet.** Inventory, POS/sales, debts, patient records, consultations, prescriptions/dispensing, purchasing, goods receiving, supplier payments, expenses, separated financial reporting, offline capture and synchronization, and verified backup/restore are implemented. Phase 7 unified stock valuation on actual batch acquisition costs, rebuilt the Windows packaging so it carries the full runtime and verified native addons, updated [docs/API.md](docs/API.md), and added GitHub Actions workflows that build and smoke-test the **Android APK** and the **Windows application** on real Windows/Android CI runners. **Read the honest limits before relying on this:** no physical Android phone or target HP laptop has been tested in this environment. See the [Phase 7 report](docs/PHASE_7_REPORT.md).
 
 ### Install it in the shop
 
@@ -21,7 +21,7 @@ The central computer runs a Node.js/Express API with a `better-sqlite3` authorit
 
 ## What works now
 
-- Responsive React dashboard, professional sign-in/owner-setup screens, module search, phone navigation, and 20 module destinations.
+- Responsive React dashboard, professional sign-in/owner-setup screens, module search, phone navigation, and 24 module destinations (including the Phase 4 Hardware workspace).
 - Explicit read-only preview: no fabricated business metrics or exposed protected records.
 - One-time, setup-token-protected first-owner registration; individual staff registration by authorized users.
 - Argon2id passwords, current-password-verified password changes, revocable sessions, CSRF/origin protection, rate limits, and persistent account lockout.
@@ -63,7 +63,7 @@ The central computer runs a Node.js/Express API with a `better-sqlite3` authorit
 - **Units:** 11 built-in units plus custom units and per-product conversions (for example 1 carton = 12 packs, 1 pack = 10 tablets) with integer base-unit arithmetic.
 - **Suppliers:** contact and business details, linked products, and stock-receiving history — no purchasing or payments.
 - **Dashboard and reconciliation:** active products, stock value at cost, retail value shown separately, below-reorder, out-of-stock, expired, nearing expiry, recent movements, newest products, and cached-vs-ledger drift detection.
-- **Permissions:** 69 permissions in total, including 16 inventory, 9 healthcare and 12 Phase 5 finance permissions, enforced by the API. Cashiers get no inventory, purchasing, supplier-payment, expense or export access by default.
+- **Permissions:** 95 permissions in total, including 16 inventory, 9 healthcare and 12 Phase 5 finance permissions, enforced by the API. Cashiers get no inventory, purchasing, supplier-payment, expense or export access by default.
 
 ### Offline work, backup and installation (Phase 6)
 
@@ -73,6 +73,31 @@ The central computer runs a Node.js/Express API with a `better-sqlite3` authorit
 - **Backup and Sync page:** synchronization counters, records from connected devices, backup creation, per-file verification, and restore behind a typed confirmation. Backups are written with SQLite's snapshot mechanism and re-opened to verify integrity, checksum, row counts and schema version.
 - **Windows desktop application:** Electron shell around the same interface and the same API, one window, sandboxed, no remote content, database in `%APPDATA%\MediMart`. Portable — no installer, no Administrator rights, no internet.
 - **Android:** `com.medimart.app`, optional camera for barcode scanning only, release builds TLS-only, `scripts/build-apk.mjs` for a debug APK and environment-supplied release signing.
+
+### Hardware and advanced integration (Phase 4)
+
+- **Barcode scanners:** standard USB and Bluetooth keyboard-wedge scanners scan straight into the
+  POS. Additional codes per product (with provenance), duplicate prevention enforced by unique
+  indexes, EAN-13 generation with the reserved in-store prefix, and printable EAN-13/UPC-A/EAN-8/
+  Code 128 shelf labels drawn locally as SVG — no barcode service.
+- **Receipt printers:** thermal (58/80 mm) and ordinary A4 printers through the operating system's
+  own print dialog, so USB, Bluetooth and shared printers need no driver code. Printer profiles,
+  receipt configuration, test printing, and a print log that records what was sent (never claims
+  paper came out). Receipts print offline because the browser already holds the sale.
+- **Multiple monitors:** register extra screens (operator, dashboard, customer, stock board) against
+  one shop computer. One operator screen takes the sale; display screens are read-only views of the
+  same live data. A repeated submit collapses on its `operationId`, so two screens cannot create two
+  transactions.
+- **CCTV linkage:** register the shop's four-camera wired recorder, its channels, clock offset and
+  retention. Any sale can be linked to the exact recorder-clock window, channels and a quotable
+  reference, with an explicit warning once retention has likely overwritten the footage. Every
+  review is written to an append-only access log. **No video is recorded, stored or streamed.**
+- **Power backup:** WAL + `synchronous=FULL` + one serialized transaction per sale keep the database
+  consistent through a cut-out. A clean-exit marker detects an unclean startup and journals it; the
+  power screen reports the pragmas the running connection actually has, the last clean exit, and an
+  on-demand `integrity_check`. Inverter/battery/solar details and staff shutdown advice are stored.
+
+See [docs/PHASE_4_HARDWARE.md](docs/PHASE_4_HARDWARE.md).
 
 See the [Phase 2 report](docs/PHASE_2_REPORT.md), [Phase 1 report](docs/PHASE_1_REPORT.md), [Phase 6 report](docs/PHASE_6_REPORT.md), [Phase 6 test results](docs/PHASE_6_TEST_RESULTS.md), [Phase 6 UAT script](docs/PHASE_6_UAT.md), [Phase 6 performance](docs/PHASE_6_PERFORMANCE.md), [architecture](docs/ARCHITECTURE.md), [database](docs/DATABASE.md), [security](docs/SECURITY.md), [API](docs/API.md), [Windows](docs/DESKTOP.md), and [Android guide](docs/ANDROID.md).
 
