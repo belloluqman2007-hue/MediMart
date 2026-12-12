@@ -32,6 +32,7 @@ import {
 import { useApp } from '../lib/context';
 import { errorMessage } from '../lib/api';
 import { Badge, Button, FormError, Modal, PageHeading } from '../components/ui';
+import { GoogleDriveBackup } from './GoogleDriveBackup';
 import { formatDateTime, useAsync } from '../features/inventory/lib';
 import {
   ConfirmDialog,
@@ -624,6 +625,9 @@ export function BackupSyncPage() {
           )}
         </section>
       </div>
+
+      {/* Phase 9: optional Google Drive destination, beside the local targets below. */}
+      <GoogleDriveBackup canManage={canManage} />
 
       {/* Phase 3: cloud and USB backup targets */}
       <section className="card backup-sync-card mm-card-coral">

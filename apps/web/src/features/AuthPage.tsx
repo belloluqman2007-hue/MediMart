@@ -23,7 +23,8 @@ import {
 import { loginSchema, ownerRegistrationSchema } from '@medimart/shared';
 import { useApp } from '../lib/context';
 import { errorMessage } from '../lib/api';
-import { Brand, Button, FormError, Modal } from '../components/ui';
+import { Button, FormError, Modal } from '../components/ui';
+import { MediMartLogo, MediMartMark } from '../components/BrandLogo';
 export function AuthPage({ register = false }: { register?: boolean }) {
   const { signIn, registerOwner, user, bootstrap, connection, runtime } = useApp();
   const navigate = useNavigate();
@@ -76,11 +77,11 @@ export function AuthPage({ register = false }: { register?: boolean }) {
   return (
     <div className="auth-page">
       <aside className="auth-story">
-        <Brand inverse />
+        <MediMartLogo width={250} inverse className="auth-lockup" />
         <div className="auth-story-content">
           <span className="auth-eyebrow">
             <span />
-            BUILT FOR THE WAY YOU WORK
+            SMART BUSINESS. BETTER LIFE.
           </span>
           <h2>
             Good business.
@@ -91,35 +92,31 @@ export function AuthPage({ register = false }: { register?: boolean }) {
           </h2>
           <p>
             Your pharmacy, mini-mart, and patient care — connected in one thoughtfully designed
-            workspace.
+            workspace that keeps working when the internet does not.
           </p>
           <div className="auth-illustration" aria-hidden="true">
             <div className="auth-illustration-orbit" />
             <div className="auth-center-icon">
-              <span className="brand-mark">
-                <span />
-                <span />
-              </span>
+              <MediMartMark size={62} />
             </div>
             <div className="auth-float auth-float-one">
-              <Pill size={22} />
+              <Pill size={20} />
               <span>Pharmacy</span>
               <CheckCircle2 size={15} />
             </div>
             <div className="auth-float auth-float-two">
-              <Store size={22} />
+              <Store size={20} />
               <span>Mini-Mart</span>
             </div>
             <div className="auth-float auth-float-three">
-              <HeartPulse size={22} />
+              <HeartPulse size={20} />
               <span>Patient care</span>
             </div>
-            <div className="auth-art-dot" />
           </div>
           <div className="auth-values">
             <span>
               <Check size={15} />
-              Local-first architecture
+              Local-first, always available
             </span>
             <span>
               <Check size={15} />
@@ -134,6 +131,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
         <div className="auth-story-footer">
           <ShieldCheck size={17} />
           <span>A secure foundation for the work that matters.</span>
+          <span className="auth-story-brand">MEDIMART · BELLO360</span>
         </div>
       </aside>
       <main className="auth-main">
@@ -142,11 +140,14 @@ export function AuthPage({ register = false }: { register?: boolean }) {
             <ArrowLeft size={16} />
             Back to workspace
           </Link>
-          <span className="auth-version">PHASE 01</span>
+          <span className="auth-version">BELLO360</span>
         </div>
         <div className="auth-form-container">
+          <div className="auth-mobile-brand">
+            <MediMartLogo width={210} />
+          </div>
           <div className="auth-form-icon">
-            {register ? <UserRound size={25} /> : <LockKeyhole size={25} />}
+            {register ? <UserRound size={24} /> : <LockKeyhole size={24} />}
           </div>
           <span className="eyebrow">
             {register ? 'YOUR WORKSPACE STARTS HERE' : 'WELCOME TO YOUR WORKSPACE'}

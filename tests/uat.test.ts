@@ -41,6 +41,10 @@ const config: ApiConfig = {
   managedDesktop: true,
   desktopOrigins: [],
   allowLanHttp: false,
+  driveClientId: '',
+  driveClientSecret: '',
+  driveRedirectUri: '',
+  credentialKey: '',
 };
 const origin = config.allowedOrigins[0]!;
 const today = () => new Date().toISOString().slice(0, 10);

@@ -66,8 +66,20 @@ function readBuildInfo() {
 }
 
 let mainWindow = null;
+let splashWindow = null;
 let apiProcess = null;
 let quitting = false;
+
+/** Destroy the splash immediately; never leave it on top of the workspace. */
+function closeSplash() {
+  if (!splashWindow) return;
+  try {
+    splashWindow.destroy();
+  } catch {
+    // Already gone.
+  }
+  splashWindow = null;
+}
 
 function log(message) {
   // Deliberately no credentials, request bodies or patient data in the log.
@@ -380,6 +392,80 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+/**
+ * Splash window.
+ *
+ * Windows shows the application window only once the React app has painted. Until then this small,
+ * frameless, always-on-top window holds the approved MEDIMART / BELLO360 lockup, so the logo is the
+ * first thing on screen while the API child process starts, migrations run and the WebView boots.
+ *
+ * It is a data URL with no scripts, no network requests and no Node access, and it is destroyed the
+ * moment the main window is ready (success or failure); a stuck splash can never outlive startup.
+ */
+const SPLASH_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
+  :root { color-scheme: light; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 20% 12%, rgb(22 117 209 / 9%), transparent 45%),
+                radial-gradient(circle at 82% 88%, rgb(17 132 71 / 10%), transparent 48%), #fff;
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  .wrap { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  img { width: 300px; height: auto; -webkit-user-drag: none; }
+  .track { width: 168px; height: 3px; border-radius: 3px; background: rgb(11 52 123 / 10%); overflow: hidden; }
+  .track span {
+    display: block; width: 45%; height: 100%; border-radius: 3px;
+    background: linear-gradient(90deg, #0b347b, #118447, #f4c542);
+    animation: slide 1.25s ease-in-out infinite;
+  }
+  .caption { font-size: 11px; letter-spacing: 2.4px; text-transform: uppercase; color: #64748b; font-weight: 600; }
+  @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(240%); } }
+</style></head><body><div class="wrap">
+  <img src="{{LOGO}}" alt="MEDIMART — BELLO360">
+  <div class="track"><span></span></div>
+  <div class="caption">Starting MediMart</div>
+</div></body></html>`;
+
+function createSplashWindow() {
+  try {
+    const logo = readFileSync(join(app.getAppPath(), 'assets', 'logo.png'));
+    const html = SPLASH_HTML.replace(
+      '{{LOGO}}',
+      `data:image/png;base64,${logo.toString('base64')}`,
+    );
+    const splash = new BrowserWindow({
+      width: 520,
+      height: 380,
+      frame: false,
+      transparent: false,
+      resizable: false,
+      movable: true,
+      center: true,
+      show: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      backgroundColor: '#FFFFFF',
+      title: 'MEDIMART',
+      icon: join(app.getAppPath(), 'assets', 'icon.png'),
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        devTools: false,
+      },
+    });
+    splash.once('ready-to-show', () => splash.show());
+    void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    return splash;
+  } catch (error) {
+    // A missing logo must never stop the shop application from opening.
+    log(`splash window unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -400,12 +486,16 @@ function createWindow() {
       devTools: process.env.MEDIMART_DESKTOP_DEVTOOLS === 'true',
     },
   });
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    closeSplash();
+  });
   // A window that never becomes visible is indistinguishable from a broken application, so a
   // failed first load always shows the reason and still reveals the window.
   mainWindow.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame) return;
     log(`window load failed (${code} ${description}) for ${url}`);
+    closeSplash();
     mainWindow?.show();
     void dialog.showMessageBox({
       type: 'error',
@@ -556,6 +646,7 @@ async function main() {
   } catch {
     // Non-fatal: continue opening the window even if no prior storage existed.
   }
+  splashWindow = createSplashWindow();
   createWindow();
   app.on('before-quit', () => {
     quitting = true;

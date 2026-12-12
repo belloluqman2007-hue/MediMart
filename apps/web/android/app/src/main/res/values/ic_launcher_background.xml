@@ -1,2 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><color name="ic_launcher_background">#19745E</color></resources>
+<resources>
+    <!-- Adaptive icon background: the same navy the launcher PNGs and the desktop icon use. -->
+    <color name="ic_launcher_background">#0B347B</color>
+</resources>

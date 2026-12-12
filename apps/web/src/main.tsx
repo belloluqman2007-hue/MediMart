@@ -3,10 +3,17 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './fonts.css';
 import './styles.css';
+// Brand layer: the MEDIMART/BELLO360 palette, typography and finish, loaded after the historical
+// stylesheet so it restates the design tokens rather than duplicating layout rules.
+import './theme.css';
 import { App, StartupFailure } from './App';
+import { SplashScreen } from './components/SplashScreen';
 import { describeStartupFailure, startupLog } from './platform/diagnostics';
 import { initializeRuntime } from './platform/runtime';
 const root = createRoot(document.getElementById('root')!);
+// Take over from the logo in index.html immediately: the user sees the MEDIMART identity throughout
+// startup, never a blank screen and never a spinner without context.
+root.render(<SplashScreen />);
 void initializeRuntime()
   .then((runtime) => {
     root.render(

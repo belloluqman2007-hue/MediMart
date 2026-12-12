@@ -42,6 +42,10 @@ const makeConfig = (path: string): ApiConfig => ({
   managedDesktop: true,
   desktopOrigins: [],
   allowLanHttp: false,
+  driveClientId: '',
+  driveClientSecret: '',
+  driveRedirectUri: '',
+  credentialKey: '',
 });
 let config = makeConfig(databasePath);
 const origin = 'https://trusted.medimart.test';

@@ -55,6 +55,10 @@ const config: ApiConfig = {
   managedDesktop: false,
   desktopOrigins: [],
   allowLanHttp: false,
+  driveClientId: '',
+  driveClientSecret: '',
+  driveRedirectUri: '',
+  credentialKey: '',
   authRateLimit: 200,
 };
 const server = createApp(db, config, resolve('apps/web/dist')).listen(port, '0.0.0.0');

@@ -31,6 +31,27 @@ const envSchema = z.object({
    * own shop for fifteen minutes. It is refused in production and changes no other rule.
    */
   MEDIMART_TEST_LIMITS: z.enum(['true', 'false']).default('false'),
+  /**
+   * Google Drive backup (optional). The OAuth client identifies this installation to Google; it is
+   * a public-client style desktop/web client the owner creates in Google Cloud Console. Both values
+   * may be supplied here (server .env) or entered once in MediMart's own Backup screen, where they
+   * are stored encrypted. Leaving them empty simply disables the Drive destination — local, USB and
+   * offline operation are unaffected.
+   */
+  GOOGLE_DRIVE_CLIENT_ID: z.string().trim().max(500).default(''),
+  GOOGLE_DRIVE_CLIENT_SECRET: z.string().trim().max(500).default(''),
+  /**
+   * The exact redirect URI registered for this installation. It must match what Google Cloud
+   * Console lists for the OAuth client, character for character.
+   */
+  GOOGLE_DRIVE_REDIRECT_URI: z.string().trim().max(500).default(''),
+  /**
+   * Key material for encrypting stored Drive credentials (AES-256-GCM). When empty, a random key is
+   * generated once and kept in `.medimart-credentials.key` beside the database, protected by the
+   * operating system's file permissions. Set this in managed deployments to keep the key off the
+   * database volume. Never logged, never returned by the API.
+   */
+  MEDIMART_CREDENTIAL_KEY: z.string().max(200).default(''),
 });
 export interface ApiConfig {
   environment: 'development' | 'test' | 'production';
@@ -58,6 +79,12 @@ export interface ApiConfig {
   desktopOrigins: string[];
   /** True when the owner explicitly enabled unencrypted local-network HTTP. */
   allowLanHttp: boolean;
+  /** Google Drive backup (optional). Empty values mean the destination is not configured. */
+  driveClientId: string;
+  driveClientSecret: string;
+  driveRedirectUri: string;
+  /** Secret used to encrypt stored Drive credentials at rest. */
+  credentialKey: string;
 }
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const value = envSchema.parse(env);
@@ -110,6 +137,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     managedDesktop,
     desktopOrigins,
     allowLanHttp,
+    driveClientId: value.GOOGLE_DRIVE_CLIENT_ID,
+    driveClientSecret: value.GOOGLE_DRIVE_CLIENT_SECRET,
+    driveRedirectUri: value.GOOGLE_DRIVE_REDIRECT_URI,
+    credentialKey: value.MEDIMART_CREDENTIAL_KEY,
     ...(testLimits ? { authRateLimit: 500, apiRateLimit: 20_000 } : {}),
   };
 }

@@ -1,5 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M46,30 L62,30 L62,46 L78,46 L78,62 L62,62 L62,78 L46,78 L46,62 L30,62 L30,46 L46,46 Z" />
-    <path android:fillColor="#B3E2CF" android:pathData="M54,30 L62,30 L62,46 L78,46 L78,54 L54,54 Z" />
+<!--
+  Adaptive-icon foreground: the same white cross + gold swoosh + green underline as the launcher
+  PNGs, drawn as a vector so the launcher mask can crop it at any shape.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M35,38C52,28 75,28 92,38"
+        android:strokeColor="#F5C94A"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46,34h16v12h12v16H62v12H46V62H34V46h12z" />
+    <path
+        android:fillColor="#118447"
+        android:pathData="M43,80h22v2.5h-22z" />
 </vector>

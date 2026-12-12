@@ -352,3 +352,85 @@ export type BackupVerification = {
   tableCounts: Record<string, number>;
   createdAt: string;
 };
+
+// --- Google Drive backup (Phase 9) ------------------------------------------------------------
+//
+// Drive is an *optional* second copy of the same verified SQLite snapshot the local backup writes.
+// Nothing here replaces local/USB/cloud: it adds a destination, a queue and a status view.
+
+export type DriveConnectionStatus = 'disconnected' | 'connected' | 'error';
+
+/** Current state of the Drive connection. No token, secret or code is ever part of this type. */
+export type DriveStatusView = {
+  configured: boolean;
+  /** True when a client id is available (from the server .env or saved in the app). */
+  clientConfigured: boolean;
+  /** Whether redirect details are ready for a real authorization. */
+  redirectUriReady: boolean;
+  redirectUri: string | null;
+  status: 'disconnected' | 'connected';
+  /** The Drive account that authorized MediMart, when connected. */
+  accountEmail: string | null;
+  accountName: string | null;
+  folderName: string;
+  folderId: string | null;
+  connectedAt: string | null;
+  lastVerifiedAt: string | null;
+  /** Why the last operation failed. Cleared by a successful one. */
+  lastErrorCode: string | null;
+  lastErrorMessage: string | null;
+  /** Automatic Drive backup. */
+  automaticEnabled: boolean;
+  intervalHours: number;
+  lastRunAt: string | null;
+  /** Queue health, so the UI can say "2 waiting to upload" instead of hiding it. */
+  queue: {
+    pending: number;
+    uploading: number;
+    failed: number;
+    uploadedToday: number;
+    lastUploadedAt: string | null;
+  };
+};
+
+/** One snapshot waiting for Drive, or the record of one that arrived. */
+export type DriveQueueItem = {
+  id: string;
+  backupFileName: string;
+  checksum: string | null;
+  sizeBytes: number | null;
+  kind: 'manual' | 'automatic';
+  status: 'pending' | 'uploading' | 'uploaded' | 'failed' | 'cancelled';
+  attempts: number;
+  lastErrorCode: string | null;
+  lastErrorMessage: string | null;
+  driveFileId: string | null;
+  driveFileName: string | null;
+  queuedAt: string;
+  lastAttemptAt: string | null;
+  uploadedAt: string | null;
+};
+
+/** The result of a manual "Backup now" from the Drive card. */
+export type DriveBackupResult = {
+  backup: BackupSummary;
+  uploaded: boolean;
+  queued: boolean;
+  message: string;
+  queueItem: DriveQueueItem | null;
+};
+
+export type DriveQueueView = {
+  items: DriveQueueItem[];
+  pending: number;
+  failed: number;
+  uploaded: number;
+};
+
+/** A restore from Drive is staged and verified exactly like a local restore. */
+export type DriveRestoreResult = {
+  fileName: string;
+  verified: boolean;
+  copiedTo: string;
+  source: 'google_drive';
+};

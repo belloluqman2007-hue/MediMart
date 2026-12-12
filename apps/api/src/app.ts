@@ -40,6 +40,7 @@ import { registerFinanceRoutes } from './routes/finance';
 import { registerInventoryRoutes } from './routes/inventory';
 import { registerSalesRoutes } from './routes/sales';
 import { registerSyncRoutes, type SyncRouteContext } from './routes/sync';
+import { registerDriveRoutes } from './routes/drive';
 import { readShopSettings, writeShopSettings } from './services/sales/common';
 const meta = (req: Request) => ({
   requestId: req.requestId,
@@ -377,6 +378,15 @@ export function createApp(
   registerBranchRoutes(app, db, auth);
   registerHardwareRoutes(app, db, auth);
   registerSyncRoutes(app, db, auth, config, {
+    backupDirectory: resolve(options.paths?.backupDirectory ?? config.backupDir),
+    databasePath: options.paths?.databasePath ?? config.databasePath,
+    restoreRequestFile: resolve(
+      options.paths?.restoreRequestFile ??
+        `${options.paths?.databasePath ?? config.databasePath}.restore-request`,
+    ),
+  });
+  // Phase 9: optional Google Drive destination, beside the local/USB/cloud targets above.
+  registerDriveRoutes(app, db, auth, config, {
     backupDirectory: resolve(options.paths?.backupDirectory ?? config.backupDir),
     databasePath: options.paths?.databasePath ?? config.databasePath,
     restoreRequestFile: resolve(

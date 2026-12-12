@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#19745E</color>
-    <color name="colorPrimaryDark">#105B48</color>
-    <color name="colorAccent">#19745E</color>
-    <color name="splash_background">#F6F8F7</color>
+    <!-- MEDIMART / BELLO360 brand palette (assets/branding/medimart-bello360.svg). -->
+    <color name="colorPrimary">#0B347B</color>
+    <color name="colorPrimaryDark">#082B70</color>
+    <color name="colorAccent">#118447</color>
+    <color name="brand_blue">#1675D1</color>
+    <color name="brand_green">#118447</color>
+    <color name="brand_gold">#F5C94A</color>
+    <!-- The launch window is white so the logo is the first thing seen, not a colour flash. -->
+    <color name="splash_background">#FFFFFF</color>
 </resources>

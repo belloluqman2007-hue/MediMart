@@ -1,0 +1,2416 @@
+/* ==========================================================================
+   MEDIMART by BELLO360 — brand theme
+
+   This file is the single source of the application's visual identity. It is loaded *after*
+   `styles.css` so it can restate the design tokens (colours, radii, shadows, motion) and re-dress
+   the shared surfaces without rewriting every historical rule: the older stylesheet keeps the
+   layout and the behaviour, and this layer supplies the MEDIMART palette and finish.
+
+   Palette (taken from assets/branding/medimart-bello360.svg):
+     --navy      #0B347B   primary actions, headings, text on gold
+     --navy-deep #082B70   pressed states, gradients
+     --blue      #1675D1   links, focus, informational accents
+     --green     #118447   success, "MART", confirming actions
+     --gold      #F4C542   highlight, the BELLO360 badge, attention that is not an error
+   Neutrals are cool and low-chroma so the three brand colours stay meaningful. Nothing here
+   introduces a fourth accent family: amber is reserved for warnings, red for errors.
+   ========================================================================== */
+
+:root {
+  /* --- brand --- */
+  --navy: #0b347b;
+  --navy-deep: #082b70;
+  --navy-ink: #0a2b66;
+  --blue: #1675d1;
+  --green: #118447;
+  --green-dark: #087a3a;
+  --green-light: #eaf7ef;
+  --green-soft: #cdebd8;
+  --gold: #f4c542;
+  --gold-deep: #e69a00;
+  --gold-light: #fff8e1;
+  --gold-soft: #fdecc1;
+
+  /* --- neutrals --- */
+  --ink: #0c1b33;
+  --ink-soft: #1c2f4d;
+  --muted: #4a5b73;
+  --muted-soft: #6b7a90;
+  --line: #e3e9f2;
+  --line-strong: #c9d4e4;
+  --surface: #ffffff;
+  --canvas: #f5f7fb;
+  --canvas-sunken: #eef2f8;
+
+  /* --- semantics --- */
+  --danger: #b42318;
+  --danger-soft: #fef3f2;
+  --amber: #a15c07;
+  --amber-soft: #fff8ec;
+  --info: #0f5fae;
+  --info-soft: #eff6ff;
+
+  /* --- form --- */
+  --radius-sm: 9px;
+  --radius: 13px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --shadow-xs: 0 1px 2px rgb(12 27 51 / 5%);
+  --shadow-sm: 0 1px 3px rgb(12 27 51 / 7%), 0 1px 2px rgb(12 27 51 / 4%);
+  --shadow-md: 0 8px 24px -12px rgb(11 52 123 / 18%), 0 2px 6px -2px rgb(12 27 51 / 6%);
+  --shadow-lg: 0 24px 48px -24px rgb(11 52 123 / 26%), 0 6px 16px -10px rgb(12 27 51 / 10%);
+  --ring: 0 0 0 3px rgb(22 117 209 / 20%);
+  --sidebar: 264px;
+
+  /* --- motion: short, eased, and always optional --- */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --speed-fast: 140ms;
+  --speed: 200ms;
+  --speed-slow: 320ms;
+
+  /* The legacy v0.8 multi-colour variables are re-pointed at the brand so that any surface still
+     using them (health cards, warehouse tones) joins the palette instead of fighting it. */
+  --coral: var(--navy);
+  --coral-bright: var(--blue);
+  --coral-dark: var(--navy-deep);
+  --coral-light: #eef4fd;
+  --coral-soft: #d8e6fa;
+  --violet: var(--navy);
+  --violet-dark: var(--navy-deep);
+  --violet-light: #eef4fd;
+  --violet-soft: #d8e6fa;
+  --ocean: var(--blue);
+  --ocean-dark: var(--navy);
+  --ocean-light: #eff6ff;
+  --ocean-soft: #d8e8fb;
+  --teal-deep: var(--green);
+  --teal-light: var(--green-light);
+  --teal-soft: var(--green-soft);
+  --amber-rich: var(--amber);
+  --amber-light: var(--amber-soft);
+  --amber-border: var(--gold-soft);
+  --rose: var(--red-deep, #a3211a);
+  --rose-light: var(--danger-soft);
+  --rose-soft: #fbd5d5;
+  --accent: var(--blue);
+  --accent-soft: #dbeafe;
+}
+
+/* --------------------------------------------------------------------------
+   Foundations
+   -------------------------------------------------------------------------- */
+
+:root {
+  font-family:
+    'Inter Variable',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+h1,
+h2,
+h3 {
+  color: var(--navy-ink);
+  letter-spacing: -0.5px;
+}
+h1 {
+  font-weight: 730;
+  letter-spacing: -1.1px;
+}
+h2 {
+  font-weight: 700;
+}
+
+::selection {
+  background: #d8e8fb;
+  color: var(--navy-deep);
+}
+
+button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--blue) !important;
+  box-shadow: var(--ring);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-soft);
+}
+
+/* --------------------------------------------------------------------------
+   Buttons — a calm, single-family system
+   -------------------------------------------------------------------------- */
+
+.button {
+  min-height: 40px;
+  padding: 10px 17px;
+  border-radius: 10px;
+  font-weight: 620;
+  font-size: 13px;
+  letter-spacing: 0.1px;
+  gap: 8px;
+  transition:
+    background var(--speed-fast) var(--ease-out),
+    border-color var(--speed-fast) var(--ease-out),
+    box-shadow var(--speed-fast) var(--ease-out),
+    transform var(--speed-fast) var(--ease-out);
+}
+.button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.995);
+}
+
+.button-primary {
+  background: linear-gradient(180deg, #14439b 0%, var(--navy) 55%, var(--navy-deep) 100%);
+  color: #fff;
+  box-shadow:
+    0 1px 1px rgb(255 255 255 / 18%) inset,
+    0 8px 18px -10px rgb(11 52 123 / 65%);
+}
+.button-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #1750b3 0%, #0e3c8c 55%, var(--navy-deep) 100%);
+  box-shadow:
+    0 1px 1px rgb(255 255 255 / 22%) inset,
+    0 12px 22px -12px rgb(11 52 123 / 72%);
+}
+
+.button-secondary {
+  background: var(--surface);
+  color: var(--navy);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-xs);
+}
+.button-secondary:hover:not(:disabled) {
+  background: #f7f9fd;
+  border-color: #a9bbd6;
+  color: var(--navy-deep);
+}
+
+.button-ghost {
+  color: var(--navy);
+}
+.button-ghost:hover:not(:disabled) {
+  background: #eef4fd;
+}
+
+.button-danger {
+  background: linear-gradient(180deg, #c93325, var(--danger));
+  color: #fff;
+}
+.button-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #b62c1f, #9e1e14);
+}
+
+/* The one deliberate "gold" action: restoring money or data deserves a distinct look, and gold is
+   the brand's accent rather than a fourth status colour. */
+.button-gold {
+  background: linear-gradient(180deg, var(--gold) 0%, #efb52e 100%);
+  color: #33260a;
+  box-shadow: 0 8px 18px -12px rgb(230 154 0 / 70%);
+}
+.button-gold:hover:not(:disabled) {
+  background: linear-gradient(180deg, #f8cd5b, #e8a714);
+}
+
+.icon-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--muted);
+  transition:
+    background var(--speed-fast) var(--ease-out),
+    color var(--speed-fast) var(--ease-out),
+    transform var(--speed-fast) var(--ease-out);
+}
+.icon-button:hover {
+  background: #eef4fd;
+  color: var(--navy);
+  transform: translateY(-1px);
+}
+
+.badge {
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-weight: 620;
+  letter-spacing: 0.15px;
+  background: var(--canvas-sunken);
+  color: var(--muted);
+}
+.badge-green {
+  background: var(--green-light);
+  color: var(--green-dark);
+}
+.badge-amber {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+/* --------------------------------------------------------------------------
+   Identity
+   -------------------------------------------------------------------------- */
+
+.brand {
+  gap: 11px;
+}
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  transition: transform var(--speed) var(--ease-spring);
+}
+.brand:hover .brand-mark {
+  transform: translateY(-1px) rotate(-2deg);
+}
+.brand-mark > span {
+  display: none;
+}
+.brand-mark svg {
+  width: 100%;
+  height: 100%;
+}
+.brand-word {
+  font-family: 'Plus Jakarta Sans Variable', 'Inter Variable', sans-serif;
+  font-weight: 800;
+  font-size: 22px;
+  letter-spacing: -0.6px;
+  line-height: 1.05;
+  color: var(--navy);
+}
+.brand-word > span,
+.brand-word-line,
+.brand-word .brand-word-mart {
+  color: inherit;
+}
+.brand-word .brand-word-mart {
+  color: var(--green);
+}
+.brand-word small {
+  display: block;
+  font-family: 'Inter Variable', sans-serif;
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: 1.35px;
+  color: var(--muted-soft);
+  margin-top: 5px;
+  text-transform: uppercase;
+}
+.brand-inverse .brand-word,
+.brand-inverse .brand-word .brand-word-mart {
+  color: #fff;
+}
+.brand-inverse .brand-word .brand-word-mart {
+  color: #79e0a2;
+}
+.brand-inverse .brand-word small {
+  color: rgb(255 255 255 / 62%);
+}
+
+/* --------------------------------------------------------------------------
+   Application shell — sidebar, top bar, content
+   -------------------------------------------------------------------------- */
+
+.sidebar {
+  width: var(--sidebar);
+  background:
+    radial-gradient(120% 42% at 0% 0%, rgb(22 117 209 / 32%), transparent 62%),
+    linear-gradient(185deg, #0b347b 0%, #0a2f6f 42%, #071f4f 100%);
+  border-right: 0;
+  color: #dce6f7;
+  box-shadow: 1px 0 0 rgb(9 32 74 / 60%);
+}
+.sidebar::after {
+  /* A hairline of the brand gold along the edge, the same rule used in the BELLO360 badge. */
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 1px;
+  background: linear-gradient(180deg, rgb(244 197 66 / 55%), rgb(244 197 66 / 0%) 55%);
+  pointer-events: none;
+}
+.sidebar-brand {
+  height: 84px;
+  padding: 24px 22px 16px;
+}
+.sidebar .brand-word {
+  color: #fff;
+  font-size: 21px;
+}
+.sidebar .brand-word .brand-word-mart {
+  color: #8ce8b1;
+}
+.sidebar .brand-word small {
+  color: rgb(220 230 247 / 58%);
+  letter-spacing: 1.2px;
+}
+.sidebar .brand-mark {
+  background: rgb(255 255 255 / 8%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 10%) inset;
+}
+.sidebar .brand-mark svg path:first-child,
+.sidebar .brand-mark svg circle {
+  stroke: #fff;
+  fill: #fff;
+}
+
+.workspace-switcher {
+  margin: 2px 14px 14px;
+  padding: 11px 12px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 6%);
+  color: #eaf1ff;
+  transition:
+    background var(--speed-fast) var(--ease-out),
+    border-color var(--speed-fast) var(--ease-out);
+}
+.workspace-switcher:hover {
+  background: rgb(255 255 255 / 11%);
+  border-color: rgb(255 255 255 / 20%);
+}
+.workspace-switcher strong {
+  color: #fff;
+  font-weight: 650;
+}
+.workspace-switcher small {
+  color: rgb(220 230 247 / 60%);
+}
+.workspace-switcher > svg {
+  color: rgb(220 230 247 / 60%);
+}
+.workspace-icon {
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  background: rgb(255 255 255 / 9%);
+  color: #fff;
+  border-radius: 9px;
+}
+.branch-switcher select {
+  color: #eaf1ff;
+  background: transparent;
+}
+.branch-switcher select option {
+  color: var(--ink);
+}
+
+.sidebar-nav {
+  padding: 0 12px 14px;
+  scrollbar-color: rgb(255 255 255 / 18%) transparent;
+}
+.sidebar-nav::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 16%);
+}
+.nav-group {
+  margin-bottom: 16px;
+}
+.nav-group-label {
+  color: rgb(190 208 236 / 55%);
+  font-size: 10px;
+  letter-spacing: 1.7px;
+  font-weight: 700;
+  padding: 0 12px;
+  margin-bottom: 6px;
+}
+.nav-item {
+  min-height: 38px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  color: #cfdcf2;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 10px;
+  margin-bottom: 2px;
+  transition:
+    background var(--speed-fast) var(--ease-out),
+    color var(--speed-fast) var(--ease-out),
+    transform var(--speed-fast) var(--ease-out);
+}
+.nav-item svg {
+  color: #a9bfe2;
+  transition: color var(--speed-fast) var(--ease-out);
+}
+.nav-item .nav-item-icon {
+  background: rgb(255 255 255 / 7%);
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+.nav-item:hover {
+  background: rgb(255 255 255 / 9%);
+  color: #fff;
+  transform: translateX(1px);
+}
+.nav-item:hover svg {
+  color: #fff;
+}
+.nav-item.active {
+  background: #fff;
+  color: var(--navy-deep);
+  font-weight: 650;
+  box-shadow: 0 6px 18px -10px rgb(0 0 0 / 55%);
+}
+.nav-item.active svg {
+  color: var(--navy);
+}
+.nav-item.active .nav-item-icon {
+  background: #eef4fd;
+  color: var(--navy);
+}
+.nav-item.active::before {
+  display: none;
+}
+.nav-item.nav-locked {
+  color: rgb(207 220 242 / 55%);
+}
+.nav-item.nav-locked svg {
+  color: rgb(169 191 226 / 45%);
+}
+.nav-shortcut {
+  border-color: rgb(255 255 255 / 18%);
+  color: rgb(220 230 247 / 80%);
+}
+
+.sidebar-bottom {
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  background: rgb(4 20 48 / 28%);
+  padding: 12px 15px 14px;
+}
+.sidebar-connection {
+  background: rgb(255 255 255 / 7%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 9px;
+  color: #d5e1f4;
+  padding: 9px 10px;
+}
+.sidebar-connection svg {
+  color: #8ce8b1;
+}
+.sidebar-connection.disconnected {
+  background: rgb(244 197 66 / 12%);
+  border-color: rgb(244 197 66 / 26%);
+  color: #fbe3a4;
+}
+.sidebar-connection.disconnected svg {
+  color: var(--gold);
+}
+.status-dot {
+  width: 7px;
+  height: 7px;
+  background: #4ade80;
+  box-shadow: 0 0 0 3px rgb(74 222 128 / 18%);
+}
+.disconnected .status-dot,
+.dot-muted {
+  background: var(--gold);
+  box-shadow: 0 0 0 3px rgb(244 197 66 / 18%);
+}
+.help-button {
+  color: #cfdcf2;
+  font-size: 12.5px;
+}
+.help-button:hover {
+  color: #fff;
+}
+.help-button > svg:last-child {
+  color: rgb(207 220 242 / 55%);
+}
+.sidebar-version {
+  color: rgb(190 208 236 / 48%);
+  letter-spacing: 1.1px;
+}
+.sidebar-version span {
+  color: rgb(190 208 236 / 62%);
+}
+
+.topbar {
+  height: 68px;
+  padding: 0 30px;
+  background: rgb(255 255 255 / 88%);
+  backdrop-filter: saturate(140%) blur(10px);
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+.breadcrumb {
+  font-size: 12.5px;
+  color: var(--muted-soft);
+}
+.breadcrumb strong {
+  color: var(--navy-ink);
+  font-weight: 640;
+}
+.breadcrumb-workspace {
+  color: var(--muted-soft);
+}
+.search-trigger {
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 9px 7px 11px;
+  font-size: 12px;
+  color: var(--muted-soft);
+  min-width: 230px;
+  transition:
+    border-color var(--speed-fast) var(--ease-out),
+    background var(--speed-fast) var(--ease-out);
+}
+.search-trigger:hover {
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+kbd {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted-soft);
+  border-radius: 5px;
+  padding: 2px 5px;
+  font-size: 9.5px;
+}
+.topbar-status {
+  color: var(--amber);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.topbar-status.is-online {
+  color: var(--green-dark);
+}
+.topbar-divider {
+  border-color: var(--line);
+}
+.avatar {
+  width: 34px;
+  height: 34px;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1.5px var(--line-strong);
+  background: linear-gradient(160deg, #e7effb, #d6e6fa);
+  color: var(--navy);
+  font-weight: 700;
+  transition: box-shadow var(--speed-fast) var(--ease-out);
+}
+.avatar:hover {
+  background: linear-gradient(160deg, #dbe8fb, #c5dcf7);
+  box-shadow: 0 0 0 1.5px var(--blue);
+}
+.notification-button {
+  position: relative;
+}
+.notification-count {
+  background: var(--gold);
+  color: #3d2c05;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.workspace-main {
+  margin-left: var(--sidebar);
+  background: var(--canvas);
+}
+
+/* This file loads after styles.css, so the desktop sidebar offset above would otherwise undo the
+   Phase 2 phone layout (which hides the sidebar behind the dock) and push every page 264px right. */
+@media (max-width: 760px) {
+  .workspace-main {
+    margin-left: 0;
+  }
+  .page-content {
+    max-width: 100%;
+  }
+}
+.page-content {
+  padding: 28px 30px 0;
+  max-width: 1480px;
+}
+.page-heading {
+  margin-bottom: 22px;
+  align-items: flex-start;
+}
+.page-heading h1 {
+  font-size: clamp(24px, 2.1vw, 30px);
+  letter-spacing: -1px;
+  color: var(--navy-ink);
+}
+.page-heading p {
+  color: var(--muted);
+  font-size: 13px;
+  max-width: 70ch;
+  margin-top: 5px;
+}
+.eyebrow {
+  color: var(--blue);
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.skip-link {
+  background: var(--navy);
+  color: #fff;
+}
+
+/* Mobile dock inherits the brand navy. */
+.mm-mobile-dock {
+  background: rgb(255 255 255 / 96%);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--line);
+}
+.mm-dock-link {
+  color: var(--muted-soft);
+}
+.mm-dock-link.active {
+  color: var(--navy);
+}
+.mm-dock-link.active::before {
+  background: var(--navy);
+}
+
+/* --------------------------------------------------------------------------
+   Surfaces — cards, statistics, tables, forms
+   -------------------------------------------------------------------------- */
+
+.card,
+.stat-card,
+.panel,
+.health-section-card,
+.insight,
+.surface-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+}
+.card {
+  transition:
+    box-shadow var(--speed) var(--ease-out),
+    border-color var(--speed) var(--ease-out);
+}
+.card:hover {
+  border-color: #d5dfee;
+}
+.card-heading h2 {
+  font-size: 15.5px;
+  letter-spacing: -0.25px;
+}
+.card-heading p {
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.stat-card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform var(--speed) var(--ease-out),
+    box-shadow var(--speed) var(--ease-out);
+}
+.stat-card::before,
+.stat-card.stat-card-emerald::before,
+.stat-card.stat-card-teal::before,
+.stat-card.stat-card-coral::before,
+.stat-card.stat-card-violet::before,
+.stat-card.stat-card-amber::before {
+  /* One 3px brand rule replaces the six competing colour bars of the old theme. */
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--navy), var(--blue) 62%, var(--green));
+  opacity: 0.92;
+}
+.stat-pillar-tag.tone-green,
+.stat-pillar-tag.tone-teal,
+.stat-pillar-tag.tone-violet {
+  color: var(--navy);
+}
+.stat-pillar-tag.tone-coral,
+.stat-pillar-tag.tone-amber {
+  color: var(--green-dark);
+}
+.stat-icon.coral,
+.stat-icon.violet,
+.stat-icon.amber,
+.stat-icon.rose {
+  background: var(--canvas-sunken);
+  color: var(--navy);
+}
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+.stat-icon.green {
+  background: var(--green-light);
+  color: var(--green-dark);
+}
+.stat-icon.blue,
+.stat-icon.teal,
+.stat-icon.ocean {
+  background: #eaf3fe;
+  color: var(--navy);
+}
+.stat-icon.amber,
+.stat-icon.gold {
+  background: var(--gold-light);
+  color: var(--gold-deep);
+}
+.stat-icon.coral,
+.stat-icon.violet,
+.stat-icon.rose {
+  background: #eef4fd;
+  color: var(--navy);
+}
+.stat-value {
+  color: var(--navy-ink);
+  letter-spacing: -0.9px;
+}
+
+.data-table {
+  font-size: 12.5px;
+}
+.data-table th {
+  background: #f7f9fd;
+  color: var(--muted);
+  font-weight: 650;
+  font-size: 10.5px;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--line);
+}
+.data-table td {
+  border-bottom: 1px solid #edf1f7;
+  color: var(--ink-soft);
+}
+.data-table tbody tr {
+  transition: background var(--speed-fast) var(--ease-out);
+}
+.data-table tbody tr:hover {
+  background: #f7faff;
+}
+.data-table a {
+  color: var(--blue);
+  font-weight: 600;
+}
+.table-primary {
+  color: var(--navy-ink);
+}
+
+input,
+select,
+textarea {
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  transition:
+    border-color var(--speed-fast) var(--ease-out),
+    box-shadow var(--speed-fast) var(--ease-out);
+}
+input::placeholder,
+textarea::placeholder {
+  color: #93a1b5;
+}
+.field-label {
+  color: var(--ink-soft);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.field-label small {
+  color: var(--muted-soft);
+  font-weight: 450;
+}
+.input-with-icon > svg {
+  color: var(--muted-soft);
+}
+.input-with-icon:focus-within > svg {
+  color: var(--blue);
+}
+
+.modal {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
+}
+.modal::backdrop {
+  background: rgb(8 24 51 / 44%);
+  backdrop-filter: blur(3px);
+}
+.modal h2 {
+  color: var(--navy-ink);
+}
+
+.form-error {
+  background: var(--danger-soft);
+  border: 1px solid #f9d3cf;
+  color: var(--danger);
+  border-radius: 10px;
+}
+.info-box {
+  background: #eff5fd;
+  border: 1px solid #d6e4f6;
+  color: var(--navy);
+  border-radius: 12px;
+}
+.notice-success {
+  background: var(--green-light);
+  border-color: var(--green-soft);
+  color: var(--green-dark);
+}
+.notice-info {
+  background: var(--info-soft);
+  border-color: #d5e5f8;
+  color: var(--info);
+}
+.notice-error {
+  background: var(--danger-soft);
+  border-color: #f9d3cf;
+  color: var(--danger);
+}
+
+/* The toast is the only element that floats over content; it slides in and fades. */
+.toast,
+.toast-stack > * {
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  animation: mmSlideIn 280ms var(--ease-out) both;
+}
+
+@keyframes mmSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes mmFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes mmPageIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes mmRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes mmProgress {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(240%);
+  }
+}
+
+.route-transition {
+  animation: mmPageIn 260ms var(--ease-out) both;
+}
+
+/* --------------------------------------------------------------------------
+   Charts and progress: brand hues, no rainbow
+   -------------------------------------------------------------------------- */
+
+.bar-fill,
+.progress-fill,
+.meter-fill {
+  background: linear-gradient(90deg, var(--navy), var(--blue));
+}
+.progress-fill.is-success,
+.meter-fill.is-success {
+  background: linear-gradient(90deg, var(--green-dark), #24b65b);
+}
+.health-nav a.active {
+  background: var(--navy);
+  color: #fff;
+  box-shadow: 0 6px 16px -10px rgb(11 52 123 / 60%);
+}
+.health-section-card.tone-coral,
+.health-section-card.tone-violet,
+.health-section-card.tone-emerald,
+.health-section-card.tone-ocean,
+.health-section-card.tone-teal,
+.health-section-card.tone-amber {
+  border-top: 3px solid var(--blue);
+}
+.health-section-card.tone-emerald {
+  border-top-color: var(--green);
+}
+.health-section-card.tone-amber {
+  border-top-color: var(--gold);
+}
+.nav-group-pos .nav-item-icon,
+.nav-group-pharmacy .nav-item-icon,
+.nav-group-warehouse .nav-item-icon,
+.nav-group-healthcare .nav-item-icon,
+.nav-group-finance .nav-item-icon,
+.nav-group-administration .nav-item-icon {
+  background: rgb(255 255 255 / 7%);
+  color: #a9bfe2;
+}
+
+.mm-theme-coral .topbar,
+.mm-theme-emerald .topbar,
+.mm-theme-amber .topbar,
+.mm-theme-violet .topbar,
+.mm-theme-teal .topbar,
+.mm-theme-ocean .topbar,
+.mm-theme-rose .topbar,
+.mm-theme-dashboard .topbar {
+  box-shadow: 0 1px 0 var(--line);
+}
+
+/* --------------------------------------------------------------------------
+   Splash screen (the HTML launch screen hands over to this)
+   -------------------------------------------------------------------------- */
+
+.splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  background:
+    radial-gradient(circle at 18% 12%, rgb(22 117 209 / 9%), transparent 42%),
+    radial-gradient(circle at 84% 88%, rgb(17 132 71 / 10%), transparent 46%), #f6f8fc;
+  opacity: 0;
+  transition: opacity var(--speed-slow) var(--ease-out);
+}
+.splash-screen.is-visible {
+  opacity: 1;
+}
+.splash-logo {
+  width: min(58vw, 300px);
+  max-height: 38vh;
+  height: auto;
+  filter: drop-shadow(0 18px 30px rgb(11 52 123 / 12%));
+  animation: mmSplashSettle 700ms var(--ease-out) both;
+}
+.splash-progress {
+  width: min(46vw, 190px);
+  height: 3px;
+  border-radius: 3px;
+  background: rgb(11 52 123 / 10%);
+  overflow: hidden;
+}
+.splash-progress > span {
+  display: block;
+  height: 100%;
+  width: 45%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--navy), var(--green), var(--gold));
+  animation: mmProgress 1.25s ease-in-out infinite;
+}
+.splash-caption {
+  font-size: 11.5px;
+  letter-spacing: 2.4px;
+  text-transform: uppercase;
+  font-weight: 650;
+  color: var(--muted-soft);
+}
+@keyframes mmSplashSettle {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Loading and empty states
+   -------------------------------------------------------------------------- */
+
+.loading-block,
+.loading-state {
+  color: var(--muted-soft);
+}
+.spin {
+  animation: mmSpin 900ms linear infinite;
+}
+@keyframes mmSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, #eef2f8 25%, #f6f8fc 37%, #eef2f8 63%);
+  background-size: 400% 100%;
+  animation: mmShimmer 1.4s ease infinite;
+  border-radius: 8px;
+}
+@keyframes mmShimmer {
+  from {
+    background-position: 100% 50%;
+  }
+  to {
+    background-position: 0 50%;
+  }
+}
+.empty-state .empty-icon {
+  background: #eef4fd;
+  color: var(--navy);
+  border: 1px solid #dbe6f7;
+  border-radius: 16px;
+}
+
+/* --------------------------------------------------------------------------
+   Receipts and business documents
+   -------------------------------------------------------------------------- */
+
+.receipt-header {
+  text-align: center;
+  padding-bottom: 10px;
+}
+.receipt-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.receipt-brand-logo {
+  width: 168px;
+  max-width: 72%;
+  height: auto;
+}
+.receipt-thermal .receipt-brand-logo {
+  width: 132px;
+}
+.receipt-header h2 {
+  font-family: 'Plus Jakarta Sans Variable', 'Inter Variable', sans-serif;
+  font-size: 17px;
+  letter-spacing: 0.2px;
+  color: #0b1c33;
+}
+.receipt-header p {
+  color: #45536b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.receipt-badge-row {
+  border-top-color: #c9d4e4;
+}
+.receipt-doc-title {
+  color: var(--navy);
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+.receipt-totals .grand-total,
+.receipt-grand-total {
+  background: #f4f7fc;
+  border: 1px solid #dbe6f7;
+  color: var(--navy-ink);
+  border-radius: 8px;
+}
+.receipt-status-stamp {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.receipt-footer {
+  border-top-color: #c9d4e4;
+  color: #45536b;
+}
+.receipt-verification {
+  color: var(--green-dark);
+}
+
+/* --------------------------------------------------------------------------
+   Responsive: the brand layer stays clear of the layout rules below 1024px
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 1200px) {
+  .page-content {
+    padding: 22px 20px 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .sidebar {
+    background: linear-gradient(185deg, #0b347b 0%, #0a2f6f 45%, #071f4f 100%);
+  }
+  .page-content {
+    padding: 18px 16px 0;
+  }
+  .topbar {
+    height: 62px;
+    padding: 0 16px;
+  }
+  .page-heading {
+    gap: 12px;
+  }
+  .page-heading h1 {
+    font-size: 23px;
+  }
+  .search-trigger {
+    min-width: 0;
+  }
+  .button {
+    min-height: 42px;
+  }
+}
+
+/* Touch targets stay comfortable without enlarging the desktop UI. */
+@media (pointer: coarse) {
+  .nav-item {
+    min-height: 44px;
+  }
+  .icon-button {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* Every animation in this file is decorative; honour the system preference by removing it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .splash-progress > span {
+    width: 100%;
+  }
+}
+
+/* ==========================================================================
+   Sign-in — the screen the whole business sees first
+
+   A deep-navy brand panel carries the approved lockup and the promise, while the form sits on a
+   calm light surface. The panel is the only place the deep navy covers a large area; every other
+   screen uses it for accents, which keeps the sign-in memorable without making the workspace dark.
+   ========================================================================== */
+
+.auth-page {
+  grid-template-columns: 1.02fr 0.98fr;
+  background: var(--canvas);
+}
+.auth-story {
+  background:
+    radial-gradient(90% 60% at 105% 108%, rgb(17 132 71 / 32%), transparent 60%),
+    radial-gradient(70% 50% at -10% -10%, rgb(22 117 209 / 38%), transparent 62%),
+    linear-gradient(160deg, #0b347b 0%, #0a2e6c 52%, #071e4a 100%);
+  padding: 40px 52px 30px;
+}
+.auth-story::after {
+  /* A soft, slow aurora: one moving element in the whole application, and it is behind glass. */
+  content: '';
+  position: absolute;
+  width: 460px;
+  height: 460px;
+  right: -180px;
+  top: 18%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(36 182 91 / 22%), transparent 66%);
+  animation: mmAurora 16s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes mmAurora {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: translate3d(-36px, 28px, 0) scale(1.12);
+    opacity: 1;
+  }
+}
+.auth-lockup {
+  position: relative;
+  z-index: 1;
+  height: auto;
+  width: min(250px, 62%);
+  filter: drop-shadow(0 14px 26px rgb(0 0 0 / 22%));
+}
+.auth-story::before {
+  width: 640px;
+  height: 640px;
+  left: -320px;
+  top: -330px;
+  border-color: rgb(255 255 255 / 4%);
+  box-shadow:
+    0 0 0 70px rgb(255 255 255 / 1.4%),
+    0 0 0 71px rgb(255 255 255 / 3%),
+    0 0 0 150px rgb(255 255 255 / 0.8%),
+    0 0 0 151px rgb(255 255 255 / 2%);
+}
+.auth-story-content {
+  padding: 54px 0 36px;
+  max-width: 460px;
+  z-index: 1;
+}
+.auth-eyebrow {
+  color: var(--gold);
+  font-weight: 700;
+  letter-spacing: 2.1px;
+  font-size: 10px;
+}
+.auth-eyebrow > span {
+  background: var(--gold);
+  width: 5px;
+  height: 5px;
+  box-shadow: 0 0 0 4px rgb(244 197 66 / 14%);
+}
+.auth-story h2 {
+  color: #fff;
+  font-size: clamp(34px, 3.3vw, 51px);
+  line-height: 1.2;
+  letter-spacing: -1.6px;
+  font-weight: 730;
+  margin-top: 2px;
+}
+.auth-story h2 > span {
+  color: #8ce8b1;
+}
+.auth-story-content > p {
+  color: rgb(220 232 250 / 76%);
+  font-size: 13.5px;
+  line-height: 1.8;
+  margin-top: 20px;
+  max-width: 360px;
+}
+.auth-illustration {
+  height: 214px;
+  margin: 26px auto 10px;
+}
+.auth-illustration-orbit {
+  border-color: rgb(255 255 255 / 12%);
+  box-shadow:
+    0 0 0 36px rgb(255 255 255 / 2%),
+    0 0 0 37px rgb(255 255 255 / 7%);
+}
+.auth-center-icon {
+  background: linear-gradient(150deg, rgb(255 255 255 / 16%), rgb(255 255 255 / 6%));
+  border: 1px solid rgb(255 255 255 / 18%);
+  box-shadow: 0 20px 36px rgb(0 0 0 / 26%);
+  backdrop-filter: blur(6px);
+}
+.auth-center-icon .brand-mark,
+.auth-center-icon .brand-mark > span {
+  display: none;
+}
+.auth-center-icon svg {
+  width: 62px;
+  height: 62px;
+}
+.auth-float {
+  background: rgb(255 255 255 / 10%);
+  border: 1px solid rgb(255 255 255 / 16%);
+  color: #eef4ff;
+  border-radius: 11px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 12px 24px rgb(0 0 0 / 22%);
+  animation: mmFloat 6s ease-in-out infinite;
+}
+.auth-float-one {
+  animation-delay: 0.2s;
+}
+.auth-float-two {
+  animation-delay: 1.1s;
+}
+.auth-float-three {
+  animation-delay: 1.9s;
+}
+.auth-float svg {
+  color: #9ed7ff;
+}
+.auth-float-one > svg:last-child,
+.auth-float-three > svg {
+  color: #8ce8b1;
+}
+@keyframes mmFloat {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--tilt, 0deg));
+  }
+  50% {
+    transform: translateY(-6px) rotate(var(--tilt, 0deg));
+  }
+}
+.auth-float-one {
+  --tilt: -7deg;
+}
+.auth-float-two {
+  --tilt: 7deg;
+}
+.auth-float-three {
+  --tilt: 5deg;
+}
+.auth-art-dot {
+  background: var(--gold);
+}
+.auth-values {
+  color: rgb(220 232 250 / 82%);
+  font-size: 11.5px;
+  gap: 10px 20px;
+}
+.auth-values svg {
+  color: #8ce8b1;
+}
+.auth-story-footer {
+  border-top: 1px solid rgb(255 255 255 / 12%);
+  color: rgb(220 232 250 / 66%);
+  font-size: 11px;
+  z-index: 1;
+}
+.auth-story-footer svg {
+  color: #8ce8b1;
+}
+.auth-story-brand {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  color: rgb(244 197 66 / 80%);
+}
+
+.auth-main {
+  padding: 34px 48px 26px;
+  background:
+    radial-gradient(70% 50% at 100% 0%, rgb(22 117 209 / 6%), transparent 60%),
+    radial-gradient(60% 46% at 0% 100%, rgb(17 132 71 / 6%), transparent 62%), var(--canvas);
+}
+.auth-top {
+  position: relative;
+  z-index: 1;
+}
+.back-link {
+  color: var(--navy);
+  font-weight: 600;
+  font-size: 12.5px;
+  padding: 6px 10px 6px 4px;
+  border-radius: 8px;
+  transition: background var(--speed-fast) var(--ease-out);
+}
+.back-link:hover {
+  background: #eef4fd;
+}
+.auth-version {
+  font-size: 9.5px;
+  letter-spacing: 1.8px;
+  font-weight: 700;
+  color: var(--muted-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: var(--surface);
+}
+.auth-form-container {
+  width: min(410px, 100%);
+  margin: auto;
+  padding: 34px 34px 30px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 90%) inset,
+    0 30px 60px -40px rgb(11 52 123 / 40%),
+    0 2px 8px -4px rgb(12 27 51 / 8%);
+  animation: mmRise 420ms var(--ease-out) both;
+}
+.auth-mobile-brand {
+  display: none;
+}
+.auth-form-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  color: var(--navy);
+  background: linear-gradient(150deg, #f2f7fe, #e4eefa);
+  border: 1px solid #dbe6f7;
+  margin-bottom: 16px;
+  box-shadow: 0 8px 16px -12px rgb(11 52 123 / 50%);
+}
+.auth-form-container .eyebrow {
+  color: var(--blue);
+}
+.auth-form-container h1 {
+  font-size: 27px;
+  letter-spacing: -1px;
+  color: var(--navy-ink);
+  margin-top: 3px;
+}
+.auth-subtitle {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin-top: 5px;
+}
+.auth-form {
+  margin-top: 20px;
+  gap: 14px;
+}
+.auth-form .field-label {
+  gap: 6px;
+}
+.auth-form .input-with-icon {
+  border-radius: 11px;
+  background: #fbfcfe;
+  transition:
+    background var(--speed-fast) var(--ease-out),
+    border-color var(--speed-fast) var(--ease-out),
+    box-shadow var(--speed-fast) var(--ease-out);
+}
+.auth-form .input-with-icon:focus-within {
+  background: #fff;
+  border-color: var(--blue);
+  box-shadow: var(--ring);
+}
+.auth-submit {
+  width: 100%;
+  margin-top: 4px;
+  min-height: 46px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  letter-spacing: 0.2px;
+}
+.auth-submit > svg:last-child {
+  color: rgb(255 255 255 / 80%);
+}
+.auth-security-note {
+  color: var(--muted-soft);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.auth-security-note svg {
+  color: var(--green);
+}
+.auth-main-footer {
+  border-top: 1px solid var(--line);
+  color: var(--muted-soft);
+  font-size: 10.5px;
+  margin-top: 26px;
+  padding-top: 16px;
+}
+.auth-alt-action {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  margin-top: 14px;
+}
+.auth-alt-action a,
+.auth-alt-action button {
+  color: var(--blue);
+  font-weight: 650;
+}
+
+@media (max-width: 900px) {
+  .auth-page {
+    grid-template-columns: 1fr;
+  }
+  .auth-story {
+    display: none;
+  }
+  .auth-main {
+    padding: 18px 16px 26px;
+  }
+  .auth-form-container {
+    padding: 26px 20px 24px;
+    margin: 14px auto auto;
+    border-radius: 20px;
+  }
+  .auth-mobile-brand {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 20px;
+  }
+  .auth-mobile-brand svg {
+    width: min(210px, 64vw);
+    height: auto;
+  }
+  .auth-form-icon {
+    display: none;
+  }
+  .auth-form-container h1 {
+    text-align: center;
+  }
+  .auth-subtitle {
+    text-align: center;
+  }
+  .auth-form-container > .eyebrow {
+    text-align: center;
+    display: block;
+  }
+  .auth-top {
+    margin-bottom: 4px;
+  }
+}
+
+/* Thermal receipts are monochrome: the lockup is reduced to ink-safe contrast, and the gradient
+   fills are flattened so an 80 mm printer produces crisp edges rather than dithered noise. */
+@media print {
+  .receipt-brand-logo {
+    width: 168px !important;
+  }
+  html.print-thermal-58 .receipt-brand-logo,
+  html.print-thermal-80 .receipt-brand-logo {
+    width: 128px !important;
+  }
+  .receipt-brand {
+    margin-bottom: 2mm;
+  }
+  .receipt-sheet {
+    color: #000;
+  }
+}
+
+/* ==========================================================================
+   Google Drive backup card
+   ========================================================================== */
+
+.drive-card {
+  margin-bottom: 18px;
+  padding: 22px 24px 20px;
+  border-radius: var(--radius-lg);
+  position: relative;
+  overflow: hidden;
+}
+.drive-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--blue), var(--navy) 55%, var(--green));
+}
+.drive-card.is-connected::before {
+  background: linear-gradient(90deg, var(--green), var(--blue));
+}
+.drive-loading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.drive-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 4px 0 14px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--green-light);
+  border: 1px solid var(--green-soft);
+  color: var(--green-dark);
+  font-size: 12.5px;
+  animation: mmSlideIn 260ms var(--ease-out) both;
+}
+.drive-connect {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(210px, 0.9fr);
+  gap: 22px;
+  align-items: center;
+  padding: 18px;
+  margin-top: 6px;
+  border: 1px dashed #cfdcf0;
+  border-radius: var(--radius);
+  background: linear-gradient(120deg, #f8faff, #f7fbf8);
+}
+.drive-connect-copy h3 {
+  font-size: 15.5px;
+  margin-bottom: 6px;
+}
+.drive-connect-copy p {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+  max-width: 62ch;
+}
+.drive-points {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.drive-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.5;
+}
+.drive-points svg {
+  color: var(--green);
+  margin-top: 1px;
+}
+.drive-connect-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.drive-connect-actions .button {
+  width: 100%;
+}
+.drive-connected-strip {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.8fr) minmax(0, 1.6fr);
+  gap: 20px;
+  align-items: center;
+  padding: 16px 18px;
+  margin-top: 6px;
+  border-radius: var(--radius);
+  background: linear-gradient(120deg, #f4f9f5, #f6f9fe);
+  border: 1px solid #dceadd;
+}
+.drive-account {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.drive-account-badge {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--blue);
+  font-weight: 800;
+  font-size: 17px;
+  font-family: 'Plus Jakarta Sans Variable', sans-serif;
+  box-shadow: var(--shadow-xs);
+}
+.drive-account strong {
+  display: block;
+  font-size: 13px;
+  color: var(--navy-ink);
+}
+.drive-account span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted-soft);
+  margin-top: 1px;
+  word-break: break-all;
+}
+.drive-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.drive-meta dt {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted-soft);
+}
+.drive-meta dd {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 550;
+}
+.drive-meta dd svg {
+  color: var(--green-dark);
+}
+.drive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 16px 0 6px;
+}
+.drive-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 22px;
+  padding: 13px 15px;
+  border-radius: var(--radius);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+}
+.drive-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  flex: 1;
+  min-width: 240px;
+}
+.drive-toggle input {
+  margin-top: 3px;
+  accent-color: var(--navy);
+  width: 16px;
+  height: 16px;
+}
+.drive-toggle span {
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--ink-soft);
+}
+.drive-toggle small {
+  display: block;
+  font-weight: 450;
+  color: var(--muted-soft);
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+.drive-interval {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.drive-interval select {
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 12px;
+  min-height: 34px;
+}
+.drive-queue,
+.drive-files {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.drive-queue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  margin-bottom: 10px;
+}
+.drive-queue-head h3,
+.drive-files h3 {
+  font-size: 13.5px;
+  color: var(--navy-ink);
+}
+.drive-queue-head .small {
+  font-size: 11.5px;
+  max-width: 66ch;
+}
+.drive-size {
+  display: block;
+  color: var(--muted-soft);
+  font-size: 10.5px;
+  margin-top: 1px;
+}
+.drive-detail {
+  max-width: 300px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.drive-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--canvas-sunken);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.drive-status::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+.drive-status.is-uploaded {
+  background: var(--green-light);
+  color: var(--green-dark);
+}
+.drive-status.is-failed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.drive-status.is-pending,
+.drive-status.is-uploading {
+  background: var(--gold-light);
+  color: #8a5b00;
+}
+.drive-file-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.drive-file-list li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 70px 132px auto;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 4px;
+  border-bottom: 1px solid #eef2f8;
+  font-size: 12px;
+}
+.drive-file-list li:last-child {
+  border-bottom: 0;
+}
+.drive-file-icon {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: #eef4fd;
+  color: var(--navy);
+}
+.drive-file-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drive-file-size,
+.drive-file-date {
+  color: var(--muted-soft);
+  font-size: 11px;
+}
+.drive-offline-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 16px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--amber-soft);
+  border: 1px solid var(--gold-soft);
+  color: #7a4a06;
+  font-size: 12px;
+}
+.drive-setup p {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.drive-setup-steps {
+  margin: 12px 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.6;
+}
+.drive-setup-steps strong {
+  color: var(--navy-ink);
+}
+.drive-redirect {
+  display: block;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--canvas-sunken);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  word-break: break-all;
+}
+.drive-setup-warning {
+  display: block;
+  margin-top: 6px;
+  color: var(--danger);
+  font-size: 11.5px;
+}
+.drive-setup-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.drive-setup-form .button {
+  align-self: flex-start;
+}
+.confirm-message {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 18px;
+}
+
+@media (max-width: 1024px) {
+  .drive-connect,
+  .drive-connected-strip {
+    grid-template-columns: 1fr;
+  }
+  .drive-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .drive-card {
+    padding: 18px 16px;
+  }
+  .drive-actions .button {
+    flex: 1 1 45%;
+  }
+  .drive-file-list li {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    row-gap: 3px;
+  }
+  .drive-file-size,
+  .drive-file-date {
+    display: none;
+  }
+  .drive-meta {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ==========================================================================
+   Brand consolidation
+   --------------------------------------------------------------------------
+   The Phase 2–8 layer themed each module with its own hue (coral, violet, rose,
+   teal, ocean, amber…). Eight competing accents is exactly the "too many
+   colours" the redesign has to remove, so every route theme is re-pointed here
+   at the four colours that exist in the MediMart / BELLO360 mark:
+   navy + blue, green, gold. Modules stay recognisable, the palette stays one.
+   ========================================================================== */
+
+.app-shell {
+  --theme-grad: linear-gradient(135deg, var(--navy) 0%, var(--blue) 58%, var(--green) 130%);
+  --theme-solid: var(--navy);
+  --theme-tint: #eef3fb;
+  --theme-border: #c9d9ee;
+  --theme-ink: var(--navy-deep);
+}
+.app-shell.mm-theme-coral,
+.app-shell.mm-theme-rose {
+  --theme-grad: linear-gradient(135deg, var(--navy-deep) 0%, var(--navy) 55%, var(--blue) 100%);
+  --theme-solid: var(--navy);
+  --theme-tint: #edf2fa;
+  --theme-border: #c6d6ec;
+  --theme-ink: var(--navy-deep);
+}
+.app-shell.mm-theme-emerald,
+.app-shell.mm-theme-teal {
+  --theme-grad: linear-gradient(135deg, var(--green-dark) 0%, var(--green) 60%, var(--blue) 135%);
+  --theme-solid: var(--green-dark);
+  --theme-tint: #edf7f1;
+  --theme-border: #c7e4d2;
+  --theme-ink: #075e2d;
+}
+.app-shell.mm-theme-amber {
+  --theme-grad: linear-gradient(135deg, var(--gold-deep) 0%, var(--gold) 88%);
+  --theme-solid: var(--gold-deep);
+  --theme-tint: #fdf7e4;
+  --theme-border: #f2e0ad;
+  --theme-ink: #7a4a06;
+}
+.app-shell.mm-theme-violet {
+  --theme-grad: linear-gradient(135deg, var(--navy) 0%, var(--blue) 62%, var(--green) 118%);
+  --theme-solid: var(--blue);
+  --theme-tint: #eff5fc;
+  --theme-border: #c9dcf1;
+  --theme-ink: var(--navy-deep);
+}
+.app-shell.mm-theme-ocean {
+  --theme-grad: linear-gradient(135deg, var(--blue) 0%, var(--navy) 72%);
+  --theme-solid: var(--blue);
+  --theme-tint: #eef5fd;
+  --theme-border: #c5dcf5;
+  --theme-ink: var(--navy-deep);
+}
+
+/* The accent ribbon under the topbar: one thin brand rule instead of a loud stripe. */
+.topbar::after {
+  background: linear-gradient(90deg, var(--navy), var(--blue) 45%, var(--green) 80%, var(--gold));
+  opacity: 0.55;
+}
+
+/* Page banner: white card with a brand edge, not a coloured wash. */
+.page-heading {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-xs);
+  padding: 20px 24px;
+}
+.page-heading::before {
+  width: 4px;
+  border-radius: 4px 0 0 4px;
+  background: var(--theme-grad);
+}
+.page-heading .eyebrow {
+  background: transparent;
+  color: var(--muted) !important;
+  padding: 0 0 4px;
+  letter-spacing: 1.4px;
+  font-size: 10px;
+  font-weight: 720;
+}
+.page-heading h1 {
+  font-size: 23px;
+  letter-spacing: -0.3px;
+}
+.page-heading p {
+  font-size: 12.5px;
+  color: var(--muted);
+  max-width: 96ch;
+}
+
+/* --------------------------------------------------------------------------
+   Dashboard hero: deep navy field, one blue→green glow, no rainbow orbs.
+   -------------------------------------------------------------------------- */
+.mm-hero-banner {
+  background: linear-gradient(122deg, #08224d 0%, var(--navy) 44%, #0d4b6d 100%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 18px;
+  padding: 24px 26px;
+  box-shadow: 0 16px 34px -20px rgb(8 34 77 / 55%);
+}
+.mm-hero-orb {
+  filter: blur(46px);
+  opacity: 0.3;
+  animation: none;
+}
+.mm-hero-orb-1 {
+  background: var(--blue);
+}
+.mm-hero-orb-2 {
+  background: var(--green);
+}
+.mm-hero-orb-3 {
+  background: var(--gold);
+  opacity: 0.16;
+}
+
+.mm-pill-badge {
+  letter-spacing: 0.55px;
+  font-size: 10.5px;
+  padding: 4px 10px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  background: rgb(255 255 255 / 10%);
+  color: #eef4ff;
+  backdrop-filter: blur(6px);
+}
+.mm-pill-coral,
+.mm-pill-violet,
+.mm-pill-rose {
+  background: rgb(255 255 255 / 14%);
+  color: #ffffff;
+  border-color: rgb(255 255 255 / 22%);
+}
+.mm-pill-emerald {
+  background: rgb(36 182 91 / 22%);
+  color: #d6f7e3;
+  border-color: rgb(36 182 91 / 38%);
+}
+.mm-pill-amber {
+  background: rgb(245 201 74 / 20%);
+  color: #fff3cf;
+  border-color: rgb(245 201 74 / 36%);
+}
+
+.mm-hero-content h2 {
+  font-size: clamp(19px, 2.1vw, 24px);
+  letter-spacing: -0.5px;
+  max-width: 34ch;
+}
+.mm-hero-content > p {
+  color: #c3d3e8;
+  max-width: 74ch;
+  margin-bottom: 20px;
+}
+
+.mm-hero-tiles {
+  gap: 9px;
+}
+.mm-hero-tile {
+  background: rgb(255 255 255 / 8%);
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 12px;
+  padding: 11px 12px;
+  backdrop-filter: blur(4px);
+}
+.mm-hero-tile:hover {
+  background: rgb(255 255 255 / 14%);
+  border-color: rgb(255 255 255 / 30%);
+  transform: translateY(-2px);
+}
+.mm-hero-tile:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.mm-hero-tile strong {
+  font-size: 12.5px;
+}
+.mm-hero-tile small {
+  color: #b6c8e0;
+  font-size: 11px;
+}
+.mm-hero-tile > svg {
+  color: #9fb6d4;
+  flex-shrink: 0;
+}
+.mm-tile-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+.mm-tile-emerald .mm-tile-icon {
+  background: linear-gradient(140deg, var(--green), var(--green-dark));
+}
+.mm-tile-coral .mm-tile-icon,
+.mm-tile-ocean .mm-tile-icon {
+  background: linear-gradient(140deg, var(--blue), var(--navy));
+}
+.mm-tile-violet .mm-tile-icon {
+  background: linear-gradient(140deg, #2f7fd8, #0e5aa7);
+}
+
+/* KPI stat cards: the brand rule is a hairline, not a full gradient wash. */
+.mm-dashboard-stage .stat-card,
+.mm-dashboard-stage .metric-card,
+.inventory-metric {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-xs);
+}
+
+/* The stat cards used to cycle through six unrelated hues. They keep the alternating
+   rhythm as a reading cue, but only in navy and green, and thinner. */
+.inventory-metrics > .inventory-metric:nth-child(6n + 1),
+.inventory-metrics > .inventory-metric:nth-child(6n + 3),
+.inventory-metrics > .inventory-metric:nth-child(6n + 5),
+.insight-strip > .insight:nth-child(4n + 1),
+.insight-strip > .insight:nth-child(4n + 3) {
+  border-top: 3px solid var(--navy);
+}
+.inventory-metrics > .inventory-metric:nth-child(6n + 2),
+.inventory-metrics > .inventory-metric:nth-child(6n + 4),
+.inventory-metrics > .inventory-metric:nth-child(6n + 6),
+.insight-strip > .insight:nth-child(4n + 2),
+.insight-strip > .insight:nth-child(4n + 4) {
+  border-top: 3px solid var(--green);
+}
+
+/* Retail group cards: same two-tone rhythm, no red/blue/purple rotation. */
+.retail-group {
+  border-top: 3px solid var(--navy);
+  border-radius: 14px;
+}
+.retail-group:nth-child(2n),
+.retail-group:nth-child(3n),
+.retail-group:nth-child(4n) {
+  border-top-color: var(--green);
+}
+.retail-group:hover {
+  transform: translateY(-2px);
+}
+
+/* Toasts: bottom-right, clear of the page header and its primary actions. */
+.toast {
+  right: 22px;
+  bottom: 22px;
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 12px 12px 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--green);
+  background: var(--surface);
+  color: var(--ink-soft);
+  box-shadow:
+    var(--shadow-lg),
+    0 0 0 1px rgb(11 52 123 / 4%);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.toast > span {
+  flex: 1;
+  min-width: 0;
+}
+.toast.toast-error {
+  border-left-color: var(--danger);
+  color: var(--ink);
+}
+.toast.toast-info {
+  border-left-color: var(--blue);
+}
+.toast > svg:first-child {
+  flex-shrink: 0;
+}
+.toast.toast-error > svg:first-child {
+  color: var(--danger);
+}
+.toast > button {
+  color: var(--muted-soft);
+  flex-shrink: 0;
+}
+@media (max-width: 720px) {
+  .toast {
+    right: 12px;
+    left: 12px;
+    bottom: 12px;
+    max-width: none;
+  }
+}
+
+/* Backup & Sync (and any other screen using the mm-card-* helpers) used six 4px colour
+   bars. Same information, brand palette: navy for the reading column, green for
+   anything verified/healthy, gold for the advisory note. */
+.mm-card-violet,
+.mm-card-ocean,
+.mm-card-teal {
+  border-top: 3px solid var(--navy) !important;
+}
+.mm-card-emerald {
+  border-top: 3px solid var(--green) !important;
+}
+.mm-card-coral,
+.mm-card-amber {
+  border-top: 3px solid var(--gold-deep) !important;
+}
+
+/* Backup & Sync header pills used dark, off-palette fills. */
+.backup-title-row .mm-pill-badge {
+  backdrop-filter: none;
+  border: 1px solid var(--line);
+  background: var(--canvas-sunken);
+  color: var(--ink-soft);
+}
+.backup-title-row .mm-pill-emerald {
+  background: var(--green-light);
+  border-color: var(--green-soft);
+  color: var(--green-dark);
+}
+.backup-title-row .mm-pill-amber {
+  background: var(--gold-light);
+  border-color: var(--gold-soft);
+  color: #7a4a06;
+}
+.backup-title-row .mm-pill-violet {
+  background: #eaf2fd;
+  border-color: #cfe0f5;
+  color: var(--navy);
+}
+
+/* KPI tiles at the top of Backup & Sync */
+.backup-kpi-strip,
+.backup-stat-tile {
+  border-radius: var(--radius);
+}
+.backup-stat-tile {
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+/* --------------------------------------------------------------------------
+   Phone pass
+   On a narrow screen the page header stacks its actions under the title. The
+   Phase 2 buttons there shrink to 35px icon squares, which hides the label and
+   reads as decoration; keep the words and let them share the row.
+   -------------------------------------------------------------------------- */
+@media (max-width: 760px) {
+  .page-heading {
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: flex-start;
+  }
+  .page-heading h1 {
+    font-size: 20px;
+  }
+  .page-heading p {
+    font-size: 12px;
+  }
+  .heading-buttons {
+    width: 100%;
+    gap: 8px;
+  }
+  .heading-buttons .button,
+  .heading-action .button {
+    flex: 1 1 auto;
+    min-height: 38px;
+    padding: 9px 13px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .heading-buttons .button svg {
+    flex-shrink: 0;
+  }
+
+  /* Tabs and quick filters scroll sideways instead of wrapping into a tall stack. */
+  .inventory-tabs,
+  .mm-report-switcher {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .inventory-tabs::-webkit-scrollbar,
+  .mm-report-switcher::-webkit-scrollbar {
+    display: none;
+  }
+  .inventory-tab,
+  .mm-report-tab {
+    flex-shrink: 0;
+  }
+}

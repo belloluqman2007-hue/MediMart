@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Window background shown from the moment the launcher icon is tapped until the React splash
+  renders: a white field with the MEDIMART / BELLO360 lockup centred, so the logo is literally the
+  first thing on screen while the WebView boots (mdpi..xxxhdpi bitmaps).
+-->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/splash_background" />
-    <item android:drawable="@drawable/ic_logo_medimart" android:gravity="center" />
+    <item
+        android:drawable="@drawable/splash_logo"
+        android:gravity="center"
+        android:width="280dp"
+        android:height="98dp" />
 </layer-list>
