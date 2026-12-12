@@ -103,6 +103,7 @@ export const financialReportLabels: Record<FinancialReportKind, string> = {
 };
 
 export const cashMovementTypes = [
+  'deposit',
   'sale_payment',
   'debt_repayment',
   'sale_refund',
@@ -114,6 +115,7 @@ export const cashMovementTypes = [
 export type CashMovementType = (typeof cashMovementTypes)[number];
 
 export const cashMovementTypeLabels: Record<CashMovementType, string> = {
+  deposit: 'Customer deposit',
   sale_payment: 'Sale collected',
   debt_repayment: 'Debt repayment collected',
   sale_refund: 'Sale refund paid out',
@@ -605,6 +607,7 @@ export type GoodsReceiptSummary = {
 };
 
 export type GoodsReceiptItemSummary = {
+  returnedQuantity: number;
   id: string;
   purchaseOrderItemId: string;
   productId: string;
@@ -666,7 +669,7 @@ export type SupplierInvoiceSummary = {
 export type SupplierStatementEntry = {
   id: string;
   date: string;
-  type: 'goods_received' | 'payment' | 'payment_reversal';
+  type: 'purchase_return' | 'goods_received' | 'payment' | 'payment_reversal';
   reference: string;
   description: string;
   debitKobo: number;

@@ -1,3 +1,4 @@
+import { ReturnGoods } from '../sales/Operations';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ClipboardList, Eye } from 'lucide-react';
@@ -8,7 +9,7 @@ import { EmptyState, ErrorBlock, LoadingBlock, Pagination } from '../inventory/s
 import { buildQuery, formatDate, formatMoney, useAsync } from './lib';
 
 export function GoodsReceiptsPage() {
-  const { api } = useApp();
+  const { api, user } = useApp();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
@@ -211,7 +212,23 @@ export function GoodsReceiptsPage() {
                   <tbody>
                     {detail.data.items.map((item) => (
                       <tr key={item.id}>
-                        <td>{item.productName}</td>
+                        <td>
+                          {item.productName}
+                          {item.returnedQuantity > 0 && (
+                            <p>
+                              Returned: {item.returnedQuantity} {item.unitSymbol}
+                            </p>
+                          )}
+                          {user?.permissions.includes('purchases.receive') &&
+                            user.permissions.includes('purchases.edit') &&
+                            item.quantityReceived > item.returnedQuantity && (
+                              <ReturnGoods
+                                id={item.id}
+                                max={item.quantityReceived - item.returnedQuantity}
+                                reload={detail.reload}
+                              />
+                            )}
+                        </td>
                         <td>
                           {item.unitName} ({item.conversionFactor}x)
                         </td>

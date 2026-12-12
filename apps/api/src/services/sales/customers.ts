@@ -1,6 +1,7 @@
 import type { Database, SqlExecutor } from '@medimart/database';
 import type {
   CustomerDetail,
+  Deposit,
   CustomerInput,
   CustomerStatus,
   CustomerSummary,
@@ -25,16 +26,25 @@ import {
 } from './debts';
 import { mapSaleSummary, saleHeaderSelect, type SaleHeaderRow } from './transactions';
 
+function phoneKey(value: string) {
+  return value.replace(/\D/g, '').replace(/^234(?=\d{10}$)/, '0');
+}
+export async function matchingContacts(tx: SqlExecutor, phone: string) {
+  const key = phoneKey(phone);
+  if (key.length < 6) return [];
+  const contacts = await tx.all<{ id: string; phone: string; full_name: string; status: string }>(
+    'SELECT id,phone,full_name,status FROM customers WHERE phone IS NOT NULL AND deleted_at IS NULL',
+  );
+  return contacts.filter((c) => phoneKey(c.phone) === key);
+}
+
 async function assertUniqueCustomerContacts(
   tx: SqlExecutor,
   input: CustomerInput,
   excludeId?: string,
 ) {
   if (input.phone) {
-    const rows = await tx.all<{ id: string }>(
-      'SELECT id FROM customers WHERE phone = ? AND deleted_at IS NULL',
-      [input.phone],
-    );
+    const rows = await matchingContacts(tx, input.phone);
     if (rows.some((row) => row.id !== excludeId)) {
       throw new ApiError(
         409,
@@ -111,43 +121,52 @@ export async function createCustomer(
 ): Promise<CustomerSummary> {
   return db.transaction(async (tx) => {
     await assertPermission(tx, auth, 'customers.manage');
-    await assertUniqueCustomerContacts(tx, input);
-    const id = crypto.randomUUID();
-    const code = await nextSequenceCode(tx, 'CUST', 'GLOBAL', 4);
-    const now = new Date().toISOString();
-    await tx.run(
-      `INSERT INTO customers (
+    return insertCustomer(tx, auth, requestId, input);
+  });
+}
+
+export async function insertCustomer(
+  tx: SqlExecutor,
+  auth: AuthContext,
+  requestId: string,
+  input: CustomerInput,
+) {
+  await assertUniqueCustomerContacts(tx, input);
+  const id = crypto.randomUUID();
+  const code = await nextSequenceCode(tx, 'CUST', 'GLOBAL', 4);
+  const now = new Date().toISOString();
+  await tx.run(
+    `INSERT INTO customers (
         id, code, full_name, phone, email, address, notes, credit_limit_kobo, status,
         created_by, updated_by, device_id, created_at, updated_at
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [
-        id,
-        code,
-        input.fullName,
-        input.phone ?? null,
-        input.email ?? null,
-        input.address ?? null,
-        input.notes ?? null,
-        input.creditLimitKobo ?? null,
-        input.status,
-        auth.user.id,
-        auth.user.id,
-        auth.deviceId,
-        now,
-        now,
-      ],
-    );
-    await audit(tx, {
-      action: 'customer.created',
-      actorId: auth.user.id,
-      deviceId: auth.deviceId,
-      requestId,
-      entityType: 'customer',
-      entityId: id,
-      metadata: { code, status: input.status },
-    });
-    return loadCustomerSummary(tx, id);
+    [
+      id,
+      code,
+      input.fullName,
+      input.phone ?? null,
+      input.email ?? null,
+      input.address ?? null,
+      input.notes ?? null,
+      input.creditLimitKobo ?? null,
+      input.status,
+      auth.user.id,
+      auth.user.id,
+      auth.deviceId,
+      now,
+      now,
+    ],
+  );
+  await audit(tx, {
+    action: 'customer.created',
+    actorId: auth.user.id,
+    deviceId: auth.deviceId,
+    requestId,
+    entityType: 'customer',
+    entityId: id,
+    metadata: { code, status: input.status },
   });
+  return loadCustomerSummary(tx, id);
 }
 
 export async function updateCustomer(
@@ -210,6 +229,10 @@ export async function getCustomerDetail(db: SqlExecutor, id: string): Promise<Cu
   );
   return {
     ...summary,
+    deposits: await db.all<Deposit>(
+      'SELECT id,amount,remaining,method,reference,created_at FROM available_deposits WHERE customer_id=? ORDER BY created_at DESC',
+      [id],
+    ),
     recentSales: salesRows.map(mapSaleSummary),
     debts: debtRows.map((row) => mapDebt(row)),
     repayments: repaymentRows.map(mapDebtPayment),

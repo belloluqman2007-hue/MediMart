@@ -1,3 +1,4 @@
+import { CorrectPayment } from '../sales/Operations';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Ban, Printer, RefreshCw, RotateCcw } from 'lucide-react';
@@ -326,7 +327,17 @@ export function SaleDetailPage() {
                       {sale.payments.map((payment) => (
                         <tr key={payment.id}>
                           <td>{payment.paymentKind.replace('_', ' ')}</td>
-                          <td>{ledgerPaymentMethodLabels[payment.method]}</td>
+                          <td>
+                            {ledgerPaymentMethodLabels[payment.method]}
+                            {canRefund &&
+                              user?.permissions.includes('payments.record') &&
+                              sale.status === 'completed' &&
+                              payment.paymentKind === 'sale_payment' &&
+                              !payment.reference?.startsWith('Deposit ') &&
+                              !payment.changeKobo && (
+                                <CorrectPayment id={payment.id} reload={state.reload} />
+                              )}
+                          </td>
                           <td>{payment.reference ?? '—'}</td>
                           <td className="num">
                             <strong>

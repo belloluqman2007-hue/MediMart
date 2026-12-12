@@ -13,6 +13,7 @@ import { audit } from '../audit';
 import { assertPermission, loadProduct, paginate, todayIso } from '../inventory/common';
 import { recordMovement } from '../inventory/stock';
 import { nextSequenceCode, operationHash } from '../sales/common';
+import { assertInvoiceOutstanding } from './invoices';
 import { proportionalKobo } from './common';
 import { getPurchaseDetail } from './purchases';
 import {
@@ -24,6 +25,7 @@ import {
 } from './records';
 
 type ReceiptItemRow = {
+  returned_quantity: number;
   id: string;
   goods_receipt_id: string;
   purchase_order_item_id: string;
@@ -52,6 +54,7 @@ function mapReceiptItem(row: ReceiptItemRow): GoodsReceiptItemSummary {
   return {
     id: row.id,
     purchaseOrderItemId: row.purchase_order_item_id,
+    returnedQuantity: row.returned_quantity,
     productId: row.product_id,
     productName: row.product_name,
     unitName: row.unit_name_snapshot,
@@ -80,8 +83,8 @@ export async function getGoodsReceiptDetail(
   if (!row) throw new ApiError(404, 'RECEIPT_NOT_FOUND', 'This goods receipt does not exist.');
   const items = await db.all<ReceiptItemRow>(
     `SELECT gri.*, p.name AS product_name
-    FROM goods_receipt_items gri JOIN products p ON p.id = gri.product_id
-    WHERE gri.goods_receipt_id = ? ORDER BY gri.created_at ASC, gri.rowid ASC`,
+    FROM net_receipt_items gri JOIN products p ON p.id = gri.product_id
+    WHERE gri.goods_receipt_id = ? ORDER BY gri.created_at ASC, gri.id ASC`,
     [id],
   );
   return { ...mapGoodsReceiptSummary(row), items: items.map(mapReceiptItem) };
@@ -499,4 +502,64 @@ export async function listGoodsReceipts(
     [...values, query.pageSize, (query.page - 1) * query.pageSize],
   );
   return paginate(rows.map(mapGoodsReceiptSummary), query.page, query.pageSize, Number(total));
+}
+
+export async function returnPurchase(
+  tx: SqlExecutor,
+  auth: AuthContext,
+  requestId: string,
+  id: string,
+  input: { quantity: number; reason: string; operationId: string },
+) {
+  const existing = (
+    await tx.all('SELECT * FROM purchase_returns WHERE id=?', [input.operationId])
+  )[0];
+  if (existing) {
+    if (
+      existing.item_id !== id ||
+      existing.quantity !== input.quantity ||
+      existing.reason !== input.reason
+    )
+      throw new ApiError(409, 'OPERATION_CONFLICT', 'Return ID already used.');
+    return { operationId: input.operationId };
+  }
+  const item = (
+    await tx.all<ReceiptItemRow & { supplier_id: string; purchase_order_id: string }>(
+      `SELECT i.*,g.supplier_id,g.purchase_order_id FROM net_receipt_items i JOIN goods_receipts g ON g.id=i.goods_receipt_id WHERE i.id=?`,
+      [id],
+    )
+  )[0];
+  if (!item || input.quantity > item.quantity_received - item.returned_quantity)
+    throw new ApiError(409, 'RETURN_QUANTITY', 'Return cannot exceed remaining received quantity.');
+  const amount = item.unit_cost_kobo * input.quantity;
+  if (amount) await assertInvoiceOutstanding(tx, item.supplier_id, item.purchase_order_id, amount);
+  const baseQuantity = item.conversion_factor * input.quantity;
+  const { movement } = await recordMovement(
+    tx,
+    { auth, requestId },
+    {
+      productId: item.product_id,
+      batchId: item.batch_id,
+      movementType: 'adjustment_decrease',
+      delta: -baseQuantity,
+      unitCostKobo: item.base_unit_cost_kobo,
+      reason: `Purchase return: ${input.reason}`,
+      referenceId: input.operationId,
+      supplierId: item.supplier_id,
+      operationId: null,
+      operationFingerprint: '',
+      baseQuantity,
+    },
+  );
+  await tx.run('INSERT INTO purchase_returns VALUES(?,?,?,?,?,?,?,?)', [
+    input.operationId,
+    id,
+    input.quantity,
+    amount,
+    input.reason,
+    movement.id,
+    auth.user.id,
+    new Date().toISOString(),
+  ]);
+  return { ...input, amount };
 }

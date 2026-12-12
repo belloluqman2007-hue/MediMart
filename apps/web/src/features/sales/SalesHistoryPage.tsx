@@ -221,7 +221,7 @@ export function SalesHistoryPage() {
                     <tr key={sale.id}>
                       <td>
                         <Link to={`/pos/sales/${sale.id}`} className="row-link">
-                          <strong>{sale.receiptNumber}</strong>
+                          <strong>{sale.receiptNumber}</strong> · {sale.pricing}
                         </Link>
                       </td>
                       <td>{formatDateTime(sale.createdAt)}</td>

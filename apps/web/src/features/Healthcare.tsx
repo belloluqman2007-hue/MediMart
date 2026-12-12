@@ -506,7 +506,10 @@ function PatientForm({ initial }: { initial?: Patient }) {
             </span>
             <div>
               <h2>4 · Billing Account Link &amp; Duplicate Safeguard</h2>
-              <p>Optional link to a POS customer account and duplicate-name override reason.</p>
+              <p>
+                Select an existing account, or let MediMart match name and phone or create a billing
+                account.
+              </p>
             </div>
           </header>
           {userCanCustomers && (
@@ -519,7 +522,7 @@ function PatientForm({ initial }: { initial?: Patient }) {
                   value={value.customerId ?? ''}
                   onChange={(e) => change('customerId', e.target.value || null)}
                 >
-                  <option value="">No linked payment account</option>
+                  <option value="">Automatic billing account</option>
                   {customers.data?.items.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.fullName}
@@ -617,6 +620,11 @@ function Profile({ id }: { id: string }) {
             </div>
             <div className="health-kv">
               <span>Linked POS customer</span>
+              {p.customerId && user?.permissions.includes('pos.access') && (
+                <Link className="text-link" to={`/pos?customerId=${p.customerId}`}>
+                  Start sale
+                </Link>
+              )}
               <strong>{p.customerId ?? 'Not linked'}</strong>
             </div>
           </div>

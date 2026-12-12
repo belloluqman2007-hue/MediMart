@@ -4,6 +4,7 @@ import type {
   PosBootstrap,
   PosProduct,
   PosSellingUnit,
+  WholesalePrice,
   ProductType,
 } from '@medimart/shared';
 import { likePattern, paginate, todayIso } from '../inventory/common';
@@ -109,6 +110,16 @@ async function hydrateSellingUnits(
       factor,
       sellingPriceKobo: basePrice * factor,
     });
+  }
+  const prices = await db.all<WholesalePrice & { product_id: string }>(
+    `SELECT product_id,unit_id AS unitId,price,minimum,factor FROM wholesale_prices WHERE product_id IN (${placeholders})`,
+    rows.map((r) => r.id),
+  );
+  for (const price of prices) {
+    const unit = byProduct
+      .get(price.product_id)
+      ?.find((u) => u.unitId === price.unitId && u.factor === price.factor);
+    if (unit) unit.wholesale = price;
   }
   return byProduct;
 }

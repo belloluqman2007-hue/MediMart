@@ -1,3 +1,4 @@
+import { operations } from './operations';
 import { financeMigrations } from './migrations-finance';
 import { healthcareMigrations } from './migrations-healthcare';
 import { inventoryMigrations } from './migrations-inventory';
@@ -183,4 +184,5 @@ export const migrations: readonly Migration[] = [
   ...offlineMigrations,
   ...deviceMigrations,
   ...phase8Migrations,
+  operations,
 ];

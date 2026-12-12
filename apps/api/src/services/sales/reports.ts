@@ -71,7 +71,7 @@ async function computeFinancialSeparation(
     `SELECT
       method,
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN net_amount_kobo ELSE -net_amount_kobo END), 0) AS net_received
-    FROM sale_payments
+    FROM cash_events
     WHERE method IN ('cash','bank_transfer','pos_terminal')
       AND created_at >= ? AND created_at <= ?
     GROUP BY method`,
@@ -210,7 +210,7 @@ async function computeDailyTrends(
     `SELECT
       substr(created_at, 1, 10) AS day,
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN net_amount_kobo ELSE -net_amount_kobo END), 0) AS net_money
-    FROM sale_payments
+    FROM cash_events
     WHERE method IN ('cash','bank_transfer','pos_terminal')
       AND created_at >= ? AND created_at <= ?
     GROUP BY substr(created_at, 1, 10)`,
@@ -306,6 +306,33 @@ export async function salesFinancialReport(
   const fromIso = `${from}T00:00:00.000Z`;
   const toIso = `${to}T23:59:59.999Z`;
 
+  // Refunds belong to the day of the refund, even for prior-period sales.
+  const events = `WITH events AS (
+ SELECT si.sale_id,si.product_id,si.base_quantity AS units,si.net_total_kobo AS revenue,si.cogs_kobo AS cost
+ FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.status!='voided' AND s.created_at BETWEEN ? AND ?
+ UNION ALL SELECT r.sale_id,i.product_id,-i.base_quantity,-i.amount_kobo,-i.cogs_reversed_kobo
+ FROM sale_reversal_items i JOIN sale_reversals r ON r.id=i.reversal_id WHERE r.reversal_type='refund' AND r.created_at BETWEEN ? AND ?)`;
+  const window = [fromIso, toIso, fromIso, toIso];
+  const breakdown = await db.all<SalesReport['breakdown'][number]>(
+    `${events}, facts AS (
+ SELECT e.*,s.pricing,s.receipt_number,s.sold_by,u.full_name,c.name AS category,c.id AS category_id,s.customer_name_snapshot,s.customer_id
+ FROM events e JOIN sales s ON s.id=e.sale_id JOIN users u ON u.id=s.sold_by JOIN products p ON p.id=e.product_id LEFT JOIN categories c ON c.id=p.category_id)
+ SELECT 'Pricing' dimension,pricing AS key,pricing label,SUM(revenue) revenue,SUM(cost) cost FROM facts GROUP BY pricing
+ UNION ALL SELECT 'Cashier',sold_by,full_name,SUM(revenue),SUM(cost) FROM facts GROUP BY sold_by
+ UNION ALL SELECT 'Customer',COALESCE(customer_id,'walk-in'),MAX(customer_name_snapshot),SUM(revenue),SUM(cost) FROM facts GROUP BY customer_id
+ UNION ALL SELECT 'Category',COALESCE(category_id,'other'),COALESCE(category,'Uncategorised'),SUM(revenue),SUM(cost) FROM facts GROUP BY category_id
+ UNION ALL SELECT 'Transaction',sale_id,receipt_number,SUM(revenue),SUM(cost) FROM facts GROUP BY sale_id`,
+    window,
+  );
+  const turnover = await db.all<SalesReport['turnover'][number]>(
+    `${events}, movement AS (
+ SELECT product_id,SUM(CASE WHEN created_at<? THEN quantity ELSE 0 END) opening,SUM(quantity) closing FROM stock_movements WHERE created_at<=? GROUP BY product_id),
+ volumes AS (SELECT product_id,SUM(units) sold FROM events GROUP BY product_id)
+ SELECT p.id,p.name,COALESCE(v.sold,0) sold,COALESCE(m.opening,0) opening,COALESCE(m.closing,0) closing,
+ ROUND(2.0*COALESCE(v.sold,0)/NULLIF(m.opening+m.closing,0),2) turns FROM products p LEFT JOIN movement m ON p.id=m.product_id LEFT JOIN volumes v ON p.id=v.product_id
+ WHERE p.deleted_at IS NULL AND (m.closing>0 OR v.sold IS NOT NULL) ORDER BY sold,p.name`,
+    [...window, fromIso, toIso],
+  );
   const topProductsRows = await db.all<{
     product_id: string;
     product_name: string;
@@ -315,29 +342,10 @@ export async function salesFinancialReport(
     net_revenue: number;
     net_cogs: number;
   }>(
-    `SELECT
-      si.product_id,
-      MAX(si.product_name_snapshot) AS product_name,
-      MAX(si.product_type_snapshot) AS product_type,
-      u.symbol AS base_unit_symbol,
-      SUM(si.base_quantity - si.quantity_refunded_base) AS net_base_qty,
-      SUM(si.net_total_kobo - si.amount_refunded_kobo) AS net_revenue,
-      SUM(
-        si.cogs_kobo - COALESCE(
-          (SELECT SUM(sri.cogs_reversed_kobo) FROM sale_reversal_items sri JOIN sale_reversals sr ON sr.id = sri.reversal_id WHERE sri.sale_item_id = si.id AND sr.reversal_type = 'refund'),
-          0
-        )
-      ) AS net_cogs
-    FROM sale_items si
-    JOIN sales s ON s.id = si.sale_id
-    JOIN products p ON p.id = si.product_id
-    JOIN units u ON u.id = p.base_unit_id
-    WHERE s.status != 'voided' AND s.created_at >= ? AND s.created_at <= ?
-    GROUP BY si.product_id
-    HAVING net_base_qty > 0 OR net_revenue > 0
-    ORDER BY net_revenue DESC, net_base_qty DESC
-    LIMIT 15`,
-    [fromIso, toIso],
+    `${events} SELECT p.id product_id,p.name product_name,p.product_type,u.symbol base_unit_symbol,SUM(e.units) net_base_qty,SUM(e.revenue) net_revenue,SUM(e.cost) net_cogs
+ FROM events e JOIN products p ON p.id=e.product_id JOIN units u ON u.id=p.base_unit_id GROUP BY p.id
+ HAVING net_base_qty>0 OR net_revenue>0 ORDER BY net_revenue DESC,net_base_qty DESC LIMIT 15`,
+    window,
   );
 
   const debtStats = (
@@ -366,6 +374,8 @@ export async function salesFinancialReport(
     refundCount: stats.refundCount,
     financials: stats.financials,
     trends,
+    breakdown,
+    turnover,
     topProducts: topProductsRows.map((row) => {
       const revenue = Number(row.net_revenue);
       const cogs = Number(row.net_cogs);

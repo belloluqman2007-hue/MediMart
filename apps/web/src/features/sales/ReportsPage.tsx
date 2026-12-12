@@ -34,6 +34,7 @@ export function ReportsPage() {
   const allowed = Boolean(user && hasPermission(user.permissions, 'reports.view'));
 
   const today = new Date().toISOString().slice(0, 10);
+  const [dimension, setDimension] = useState('Pricing');
   const [from, setFrom] = useState(() => isoDaysAgo(6));
   const [to, setTo] = useState(today);
 
@@ -152,6 +153,26 @@ export function ReportsPage() {
               }}
             >
               Last 30 days
+            </button>
+            <button
+              type="button"
+              className="pos-unit-chip"
+              onClick={() => {
+                setFrom(today.slice(0, 7) + '-01');
+                setTo(today);
+              }}
+            >
+              This month
+            </button>
+            <button
+              type="button"
+              className="pos-unit-chip"
+              onClick={() => {
+                setFrom(today.slice(0, 4) + '-01-01');
+                setTo(today);
+              }}
+            >
+              This year
             </button>
           </div>
         </div>
@@ -408,6 +429,81 @@ export function ReportsPage() {
             </div>
           </section>
 
+          <section className="card inventory-card">
+            <div className="card-heading">
+              <h2>Sales and profit breakdown</h2>
+              <label className="field-label">
+                Group by
+                <select value={dimension} onChange={(e) => setDimension(e.target.value)}>
+                  {['Pricing', 'Cashier', 'Customer', 'Category', 'Transaction'].map((d) => (
+                    <option key={d}>{d}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div style={{ overflow: 'auto', maxHeight: 420 }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{dimension}</th>
+                    <th>Net sales</th>
+                    <th>Batch COGS</th>
+                    <th>Gross profit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.breakdown
+                    .filter((r) => r.dimension === dimension)
+                    .map((r) => (
+                      <tr key={r.key}>
+                        <td>
+                          {dimension === 'Transaction' ? (
+                            <Link to={`/pos/sales/${r.key}`}>{r.label}</Link>
+                          ) : (
+                            r.label
+                          )}
+                        </td>
+                        <td>{formatMoney(r.revenue)}</td>
+                        <td>{formatMoney(r.cost)}</td>
+                        <td>{formatMoney(r.revenue - r.cost)}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            {!data.breakdown.length && <p>No transactions in this period.</p>}
+          </section>
+          <section className="card inventory-card">
+            <h2>Stock turnover · slowest first</h2>
+            <p>
+              Net base units sold divided by average opening and closing stock. A dash means no
+              average stock.
+            </p>
+            <div style={{ overflow: 'auto', maxHeight: 360 }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Opening</th>
+                    <th>Closing</th>
+                    <th>Net sold</th>
+                    <th>Turns</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.turnover.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.name}</td>
+                      <td>{r.opening}</td>
+                      <td>{r.closing}</td>
+                      <td>{r.sold || 'No net sales'}</td>
+                      <td>{r.turns ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
           {/* Top Products */}
           <section className="card inventory-card">
             <div className="card-heading">

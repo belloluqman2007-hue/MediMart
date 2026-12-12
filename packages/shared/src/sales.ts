@@ -122,7 +122,12 @@ export const posLookupQuerySchema = z.strictObject({
   code: z.string().trim().min(1, 'Enter or scan a barcode or SKU.').max(64),
 });
 
+export type WholesalePrice = { unitId: string; price: number; minimum: number; factor: number };
+export function wholesaleKobo(price: number, discount: number) {
+  return Math.max(1, Math.round((price * (100 - discount)) / 100));
+}
 export type PosSellingUnit = {
+  wholesale?: WholesalePrice;
   unitId: string;
   code: string;
   name: string;
@@ -157,6 +162,7 @@ export type PosProduct = {
 // --- Sales & Checkout --------------------------------------------------------
 
 export const saleLineInputSchema = z.strictObject({
+  expectedPriceKobo: moneyKobo.optional(),
   productId: uuidSchema,
   unitId: uuidSchema,
   quantity: quantitySchema,
@@ -179,6 +185,8 @@ export type DiscountAuthorizationInput = z.infer<typeof discountAuthorizationSch
 
 export const saleCreateSchema = z
   .strictObject({
+    pricing: z.enum(['retail', 'wholesale']).optional(),
+    deposit: z.strictObject({ id: uuidSchema, amountKobo: positiveMoneyKobo }).optional(),
     prescription: z
       .object({ id: uuidSchema, reviewedWarnings: z.literal(true) })
       .strict()
@@ -214,6 +222,7 @@ export const saleListQuerySchema = z
     search: z.string().trim().max(120).optional(),
     customerId: uuidSchema.optional(),
     status: z.enum(saleStatuses).optional(),
+    pricing: z.enum(['retail', 'wholesale']).optional(),
     paymentStatus: z.enum(salePaymentStatuses).optional(),
     method: z.enum(paymentMethods).optional(),
     from: dateOnlySchema.optional(),
@@ -417,6 +426,7 @@ export type SaleReversalSummary = {
 };
 
 export type SaleSummary = {
+  pricing: 'wholesale' | 'retail';
   id: string;
   receiptNumber: string;
   customerId: string | null;
@@ -458,6 +468,7 @@ export type SaleDetail = SaleSummary & {
 };
 
 export type CustomerSummary = {
+  wholesaleDiscount: number | null;
   id: string;
   code: string;
   fullName: string;
@@ -522,7 +533,16 @@ export type DebtDetail = DebtSummary & {
   shop: ShopSettings;
 };
 
+export type Deposit = {
+  id: string;
+  amount: number;
+  remaining: number;
+  method: PaymentMethod;
+  reference: string | null;
+  created_at: string;
+};
 export type CustomerDetail = CustomerSummary & {
+  deposits: Deposit[];
   recentSales: SaleSummary[];
   debts: DebtSummary[];
   repayments: DebtPaymentSummary[];
@@ -599,6 +619,21 @@ export type SalesDashboardSummary = {
 };
 
 export type SalesReport = {
+  breakdown: Array<{
+    dimension: string;
+    key: string;
+    label: string;
+    revenue: number;
+    cost: number;
+  }>;
+  turnover: Array<{
+    id: string;
+    name: string;
+    sold: number;
+    opening: number;
+    closing: number;
+    turns: number | null;
+  }>;
   from: string;
   to: string;
   completedTransactionsCount: number;

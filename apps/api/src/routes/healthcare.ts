@@ -1,4 +1,6 @@
 import type { Express, Request } from 'express';
+import { insertCustomer, matchingContacts } from '../services/sales/customers';
+import { customerInputSchema } from '@medimart/shared';
 import { z } from 'zod';
 import type { Database, SqlExecutor, SqlRow } from '@medimart/database';
 import {
@@ -154,7 +156,10 @@ export function registerHealthcareRoutes(app: Express, db: Database, auth: AuthS
         const id = edit ? idOf(req) : crypto.randomUUID();
         const result = await db.transaction(async (tx) => {
           await assertPermission(tx, req.auth!, edit ? 'patients.edit' : 'patients.register');
-          if (edit) await patient(tx, id);
+          const previous = edit ? await patient(tx, id) : null;
+          input.customerId ??= previous?.customerId ?? null;
+          if (input.customerId && input.customerId !== previous?.customerId)
+            await assertPermission(tx, req.auth!, 'customers.view');
           if (
             input.customerId &&
             !(
@@ -174,6 +179,37 @@ export function registerHealthcareRoutes(app: Express, db: Database, auth: AuthS
               'POSSIBLE_DUPLICATE',
               'Possible duplicate patient. Search existing records; enter a reason to register or save a distinct patient.',
             );
+          if (!input.customerId) {
+            const matches = await matchingContacts(tx, input.phone);
+            const match = matches[0];
+            if (match) {
+              if (
+                matches.length !== 1 ||
+                match.status !== 'active' ||
+                match.full_name.trim().toLowerCase() !== input.fullName.toLowerCase() ||
+                duplicates.length
+              )
+                fail(
+                  'CONFIRM_CUSTOMER',
+                  'This phone is already on file. Confirm the billing account or use a different phone.',
+                );
+              input.customerId = match.id;
+            } else {
+              // Patient phones may hold clinical shorthand (e.g. ward extensions with letters);
+              // the billing account stores only a dialable number that satisfies the customer schema.
+              const digits = input.phone.replace(/\D/g, '');
+              const dialable = /^[0-9+()\-.\\s]{6,40}$/.test(input.phone.trim())
+                ? input.phone.trim()
+                : digits.length >= 6
+                  ? digits
+                  : null;
+              const account = customerInputSchema.parse({
+                fullName: input.fullName,
+                phone: dialable,
+              });
+              input.customerId = (await insertCustomer(tx, req.auth!, req.requestId, account)).id;
+            }
+          }
           const now = new Date().toISOString();
           if (edit)
             await tx.run(

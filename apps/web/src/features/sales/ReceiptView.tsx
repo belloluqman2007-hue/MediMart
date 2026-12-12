@@ -30,7 +30,10 @@ export function ReceiptDocument({ sale, mode }: { sale: SaleDetail; mode: Receip
           <p>{[sale.shop.shopPhone, sale.shop.shopEmail].filter(Boolean).join(' · ')}</p>
         )}
         <div className="receipt-badge-row">
-          <span className="receipt-doc-title">OFFICIAL SALES RECEIPT</span>
+          <span className="receipt-doc-title">
+            {mode === 'standard' ? 'SALES INVOICE' : 'OFFICIAL SALES RECEIPT'} ·{' '}
+            {sale.pricing.toUpperCase()}
+          </span>
           {sale.status !== 'completed' && (
             <span className="receipt-status-stamp">
               {saleStatusLabels[sale.status].toUpperCase()}

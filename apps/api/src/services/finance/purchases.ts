@@ -525,8 +525,8 @@ async function loadPurchaseItems(
     rows.length === 0
       ? []
       : await db.all<{ purchase_order_item_id: string; received_value: number }>(
-          `SELECT purchase_order_item_id, COALESCE(SUM(total_cost_kobo), 0) AS received_value
-          FROM goods_receipt_items WHERE goods_receipt_id IN
+          `SELECT purchase_order_item_id, COALESCE(SUM(total_cost_kobo-returned_cost), 0) AS received_value
+          FROM net_receipt_items WHERE goods_receipt_id IN
             (SELECT id FROM goods_receipts WHERE purchase_order_id = ?)
           GROUP BY purchase_order_item_id`,
           [purchaseOrderId],
