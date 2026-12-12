@@ -228,8 +228,7 @@ export async function saveBackupSettings(
   // Phase 3 targets: absent fields keep their stored value so partial saves stay safe.
   const current = await readBackupSettings(db);
   const cloudEnabled = input.cloudEnabled ?? current.cloudEnabled;
-  const cloudUrl =
-    input.cloudUrl === undefined ? current.cloudUrl : input.cloudUrl.trim() || null;
+  const cloudUrl = input.cloudUrl === undefined ? current.cloudUrl : input.cloudUrl.trim() || null;
   const cloudToken =
     input.cloudToken === undefined ? current.cloudToken : input.cloudToken.trim() || null;
   const cloudIntervalHours = input.cloudIntervalHours ?? current.cloudIntervalHours;
@@ -242,7 +241,11 @@ export async function saveBackupSettings(
   if (cloudEnabled && !cloudUrl)
     throw new ApiError(400, 'CLOUD_URL_REQUIRED', 'Enter the cloud backup address first.');
   if (cloudUrl && !/^https?:\/\//i.test(cloudUrl))
-    throw new ApiError(400, 'CLOUD_URL_INVALID', 'The cloud address must start with http:// or https://.');
+    throw new ApiError(
+      400,
+      'CLOUD_URL_INVALID',
+      'The cloud address must start with http:// or https://.',
+    );
 
   await db.transaction(async (tx) => {
     await tx.run(
@@ -568,11 +571,7 @@ export async function prepareRestore(
   } else {
     if (sourceKind === 'usb') {
       if (fileName !== USB_BACKUP_NAME)
-        throw new ApiError(
-          400,
-          'BACKUP_NAME_INVALID',
-          `The USB backup set is ${USB_BACKUP_NAME}.`,
-        );
+        throw new ApiError(400, 'BACKUP_NAME_INVALID', `The USB backup set is ${USB_BACKUP_NAME}.`);
     } else if (!BACKUP_FILE_PATTERN.test(fileName)) {
       throw new ApiError(400, 'BACKUP_NAME_INVALID', 'Choose a MediMart backup file.');
     }

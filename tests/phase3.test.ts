@@ -94,10 +94,13 @@ async function createStaff(role: string, emailPrefix: string) {
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const userId = created.body.user.id as string;
   const agent = request.agent(app);
-  const login = await agent.post('/api/auth/login').set('Origin', origin).send({
-    email,
-    password: `Strong ${emailPrefix} passphrase 2026!`,
-  });
+  const login = await agent
+    .post('/api/auth/login')
+    .set('Origin', origin)
+    .send({
+      email,
+      password: `Strong ${emailPrefix} passphrase 2026!`,
+    });
   expect(login.status, JSON.stringify(login.body)).toBe(200);
   return { agent, session: login.body as SessionResponse, userId, email };
 }
@@ -122,9 +125,8 @@ async function createBranch(name: string) {
 }
 
 async function createRetailProduct(name: string) {
-  const bottle = (
-    await db.all<{ id: string }>("SELECT id FROM units WHERE code = 'bottle'")
-  )[0]!.id;
+  const bottle = (await db.all<{ id: string }>("SELECT id FROM units WHERE code = 'bottle'"))[0]!
+    .id;
   const res = await auth(owner, ownerSession).post('/api/products', {
     name,
     sku: `PH3-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
@@ -222,7 +224,12 @@ beforeAll(async () => {
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
       const body = Buffer.concat(chunks);
-      cloudCaptured.push({ method: req.method ?? '', url: req.url ?? '', headers: req.headers, body });
+      cloudCaptured.push({
+        method: req.method ?? '',
+        url: req.url ?? '',
+        headers: req.headers,
+        body,
+      });
       if (!cloudUp) {
         res.destroy();
         return;
@@ -270,9 +277,12 @@ describe('Phase 3: branch management and isolation', () => {
     const second = await createBranch('Ikeja Annex');
     expect(second.code).not.toBe(first.code); // unique derivation
 
-    const deactivated = await auth(owner, ownerSession).put(`/api/branches/${defaultBranchRow.id}`, {
-      status: 'inactive',
-    });
+    const deactivated = await auth(owner, ownerSession).put(
+      `/api/branches/${defaultBranchRow.id}`,
+      {
+        status: 'inactive',
+      },
+    );
     expect(deactivated.status).toBe(409);
     expect(deactivated.body.error.code).toBe('DEFAULT_BRANCH_LOCKED');
 
@@ -297,7 +307,9 @@ describe('Phase 3: branch management and isolation', () => {
     expect(res.body.branch.code).toMatch(/^[A-Z0-9-]+$/);
 
     // The opening stock is a pending transfer — nothing has moved yet.
-    const transfer = await auth(owner, ownerSession).get(`/api/transfers/${res.body.openingTransferId}`);
+    const transfer = await auth(owner, ownerSession).get(
+      `/api/transfers/${res.body.openingTransferId}`,
+    );
     expect(transfer.status).toBe(200);
     expect(transfer.body.status).toBe('pending');
     expect(await globalBalance(product.id)).toBe(50);
@@ -371,7 +383,9 @@ describe('Phase 3: branch management and isolation', () => {
     await receiveStock(product, 10); // global/default only
 
     // The cashier's POS shows zero sellable stock: their branch holds none.
-    const posBefore = await auth(cashier.agent, cashier.session).get('/api/pos/products?search=Isolation');
+    const posBefore = await auth(cashier.agent, cashier.session).get(
+      '/api/pos/products?search=Isolation',
+    );
     expect(posBefore.status).toBe(200);
     const posItemBefore = (posBefore.body.items as { id: string; sellableQuantity: number }[]).find(
       (item) => item.id === product.id,
@@ -409,13 +423,15 @@ describe('Phase 3: branch management and isolation', () => {
     // The cashier's sales list and movement feed only contain their branch's records.
     const sales = await auth(cashier.agent, cashier.session).get('/api/sales');
     expect(sales.status).toBe(200);
-    expect((sales.body.items as { branchId: string }[]).every((row) => row.branchId === branch.id)).toBe(
-      true,
-    );
+    expect(
+      (sales.body.items as { branchId: string }[]).every((row) => row.branchId === branch.id),
+    ).toBe(true);
 
     // Cashiers may not read the movement ledger; a manager assigned to this branch may,
     // and their feed is still scoped to that branch only.
-    const movements = await auth(stockManager.agent, stockManager.session).get('/api/stock/movements');
+    const movements = await auth(stockManager.agent, stockManager.session).get(
+      '/api/stock/movements',
+    );
     expect(movements.status, JSON.stringify(movements.body)).toBe(200);
     expect(
       (movements.body.items as { branchId: string | null }[]).every(
@@ -478,7 +494,9 @@ describe('Phase 3: controlled stock transfers', () => {
     expect(await branchBalance((await defaultBranch()).id, product.id)).toBe(10);
     expect(await branchBalance(target.id, product.id)).toBe(0);
 
-    const dispatched = await auth(owner, ownerSession).post(`/api/transfers/${transferId}/dispatch`);
+    const dispatched = await auth(owner, ownerSession).post(
+      `/api/transfers/${transferId}/dispatch`,
+    );
     expect(dispatched.status).toBe(200);
     expect(dispatched.body.status).toBe('in_transit');
     expect(await branchBalance(target.id, product.id)).toBe(0);
@@ -492,7 +510,12 @@ describe('Phase 3: controlled stock transfers', () => {
     expect(await branchBalance(target.id, product.id)).toBe(6);
     expect(await globalBalance(product.id)).toBe(10); // business-wide stock unchanged
 
-    const movements = await db.all<{ movement_type: string; branch_id: string; prev: number; next: number }>(
+    const movements = await db.all<{
+      movement_type: string;
+      branch_id: string;
+      prev: number;
+      next: number;
+    }>(
       `SELECT movement_type, branch_id, previous_balance AS prev, new_balance AS next
        FROM stock_movements WHERE reference_id = ? ORDER BY movement_type`,
       [transferId],
@@ -540,11 +563,15 @@ describe('Phase 3: controlled stock transfers', () => {
     expect(second.status, JSON.stringify(second.body)).toBe(201);
 
     await auth(owner, ownerSession).post(`/api/transfers/${first.body.id}/dispatch`);
-    const received = await auth(owner, ownerSession).post(`/api/transfers/${first.body.id}/receive`);
+    const received = await auth(owner, ownerSession).post(
+      `/api/transfers/${first.body.id}/receive`,
+    );
     expect(received.status).toBe(200);
 
     await auth(owner, ownerSession).post(`/api/transfers/${second.body.id}/dispatch`);
-    const refused = await auth(owner, ownerSession).post(`/api/transfers/${second.body.id}/receive`);
+    const refused = await auth(owner, ownerSession).post(
+      `/api/transfers/${second.body.id}/receive`,
+    );
     expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe('INSUFFICIENT_STOCK');
     // The message names the sending branch and the product, and no stock moved.
@@ -574,7 +601,9 @@ describe('Phase 3: controlled stock transfers', () => {
     expect(first.status).toBe(201);
     expect(second.status).toBe(201);
 
-    const cancelled = await auth(owner, ownerSession).post(`/api/transfers/${first.body.id}/cancel`);
+    const cancelled = await auth(owner, ownerSession).post(
+      `/api/transfers/${first.body.id}/cancel`,
+    );
     expect(cancelled.status).toBe(200);
     expect(cancelled.body.status).toBe('cancelled');
     expect(await branchBalance(defaultBranchRow.id, product.id)).toBe(10);
@@ -600,166 +629,176 @@ describe('Phase 3: controlled stock transfers', () => {
 
 // --- Cloud and USB backup, restore sources ----------------------------------------------
 
-describe.skipIf(process.platform === 'win32')('Phase 3: cloud, USB backup and restore sources', () => {
-  it('writes a stable USB backup set that updates in place and logs every run', async () => {
-    const first = await auth(owner, ownerSession).post('/api/backups/usb', { directory: usbDir });
-    expect(first.status, JSON.stringify(first.body)).toBe(201);
-    expect(first.body.verified).toBe(true);
-    expect(first.body.fileName).toBe('medimart-usb-backup.sqlite');
+describe.skipIf(process.platform === 'win32')(
+  'Phase 3: cloud, USB backup and restore sources',
+  () => {
+    it('writes a stable USB backup set that updates in place and logs every run', async () => {
+      const first = await auth(owner, ownerSession).post('/api/backups/usb', { directory: usbDir });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      expect(first.body.verified).toBe(true);
+      expect(first.body.fileName).toBe('medimart-usb-backup.sqlite');
 
-    const filesAfterFirst = readdirSync(usbDir).sort();
-    expect(filesAfterFirst).toEqual(['medimart-usb-backup.json', 'medimart-usb-backup.sqlite']);
-    const manifest = JSON.parse(readFileSync(join(usbDir, 'medimart-usb-backup.json'), 'utf8'));
-    expect(manifest.checksum).toMatch(/^[0-9a-f]{64}$/);
-    expect(manifest.fileName).toBe('medimart-usb-backup.sqlite');
+      const filesAfterFirst = readdirSync(usbDir).sort();
+      expect(filesAfterFirst).toEqual(['medimart-usb-backup.json', 'medimart-usb-backup.sqlite']);
+      const manifest = JSON.parse(readFileSync(join(usbDir, 'medimart-usb-backup.json'), 'utf8'));
+      expect(manifest.checksum).toMatch(/^[0-9a-f]{64}$/);
+      expect(manifest.fileName).toBe('medimart-usb-backup.sqlite');
 
-    // Repeating the backup updates the same set instead of duplicating files.
-    const second = await auth(owner, ownerSession).post('/api/backups/usb', { directory: usbDir });
-    expect(second.status).toBe(201);
-    expect(readdirSync(usbDir).sort()).toEqual(filesAfterFirst);
-    expect(second.body.checksum).not.toBe(first.body.checksum); // fresh snapshot content
+      // Repeating the backup updates the same set instead of duplicating files.
+      const second = await auth(owner, ownerSession).post('/api/backups/usb', {
+        directory: usbDir,
+      });
+      expect(second.status).toBe(201);
+      expect(readdirSync(usbDir).sort()).toEqual(filesAfterFirst);
+      expect(second.body.checksum).not.toBe(first.body.checksum); // fresh snapshot content
 
-    const runs = await auth(owner, ownerSession).get('/api/backups/runs');
-    expect(runs.status).toBe(200);
-    const usbRuns = (runs.body.items ?? runs.body.runs) as {
-      target: string;
-      status: string;
-      fileName: string;
-    }[];
-    expect(usbRuns.filter((run) => run.target === 'usb' && run.status === 'completed')).toHaveLength(2);
+      const runs = await auth(owner, ownerSession).get('/api/backups/runs');
+      expect(runs.status).toBe(200);
+      const usbRuns = (runs.body.items ?? runs.body.runs) as {
+        target: string;
+        status: string;
+        fileName: string;
+      }[];
+      expect(
+        usbRuns.filter((run) => run.target === 'usb' && run.status === 'completed'),
+      ).toHaveLength(2);
 
-    const audit = await db.all<{ action: string }>('SELECT action FROM audit_logs');
-    expect(audit.map((row) => row.action)).toContain('backup.usb_created');
+      const audit = await db.all<{ action: string }>('SELECT action FROM audit_logs');
+      expect(audit.map((row) => row.action)).toContain('backup.usb_created');
 
-    // Restoring from the USB set stages a verified copy for the next start.
-    const restore = await auth(owner, ownerSession).post('/api/backups/restore', {
-      source: 'usb',
-      fileName: 'medimart-usb-backup.sqlite',
-      directory: usbDir,
+      // Restoring from the USB set stages a verified copy for the next start.
+      const restore = await auth(owner, ownerSession).post('/api/backups/restore', {
+        source: 'usb',
+        fileName: 'medimart-usb-backup.sqlite',
+        directory: usbDir,
+      });
+      expect(restore.status, JSON.stringify(restore.body)).toBe(202);
+      expect(restore.body.source).toBe('usb');
+      const requestFile = JSON.parse(readFileSync(`${databasePath}.restore-request`, 'utf8'));
+      expect(requestFile.source).toBe('usb');
+      rmSync(`${databasePath}.restore-request`, { force: true });
+      rmSync(`${databasePath}.restore-pending`, { force: true });
     });
-    expect(restore.status, JSON.stringify(restore.body)).toBe(202);
-    expect(restore.body.source).toBe('usb');
-    const requestFile = JSON.parse(readFileSync(`${databasePath}.restore-request`, 'utf8'));
-    expect(requestFile.source).toBe('usb');
-    rmSync(`${databasePath}.restore-request`, { force: true });
-    rmSync(`${databasePath}.restore-pending`, { force: true });
-  });
 
-  it('refuses a USB or cloud restore when the staged copy fails integrity checks', async () => {
-    // Produce a valid set first, then corrupt it on the drive.
-    await auth(owner, ownerSession).post('/api/backups/usb', { directory: usbDir });
-    writeFileSync(join(usbDir, 'medimart-usb-backup.sqlite'), 'this is not a sqlite database at all');
+    it('refuses a USB or cloud restore when the staged copy fails integrity checks', async () => {
+      // Produce a valid set first, then corrupt it on the drive.
+      await auth(owner, ownerSession).post('/api/backups/usb', { directory: usbDir });
+      writeFileSync(
+        join(usbDir, 'medimart-usb-backup.sqlite'),
+        'this is not a sqlite database at all',
+      );
 
-    const restore = await auth(owner, ownerSession).post('/api/backups/restore', {
-      source: 'usb',
-      fileName: 'medimart-usb-backup.sqlite',
-      directory: usbDir,
+      const restore = await auth(owner, ownerSession).post('/api/backups/restore', {
+        source: 'usb',
+        fileName: 'medimart-usb-backup.sqlite',
+        directory: usbDir,
+      });
+      expect(restore.status).toBe(409);
+      expect(restore.body.error.code).toBe('BACKUP_CORRUPT');
+
+      // No restore request was written, and the live database still answers.
+      expect(existsSync(`${databasePath}.restore-request`)).toBe(false);
+      const session = await auth(owner, ownerSession).get('/api/auth/session');
+      expect(session.status).toBe(200);
+      expect((await db.all('SELECT id FROM users')).length).toBeGreaterThan(0);
     });
-    expect(restore.status).toBe(409);
-    expect(restore.body.error.code).toBe('BACKUP_CORRUPT');
 
-    // No restore request was written, and the live database still answers.
-    expect(existsSync(`${databasePath}.restore-request`)).toBe(false);
-    const session = await auth(owner, ownerSession).get('/api/auth/session');
-    expect(session.status).toBe(200);
-    expect((await db.all('SELECT id FROM users')).length).toBeGreaterThan(0);
-  });
+    it('uploads a verified snapshot to the cloud with a checksum header and records the run', async () => {
+      cloudCaptured = [];
+      await saveCloudSettings();
 
-  it('uploads a verified snapshot to the cloud with a checksum header and records the run', async () => {
-    cloudCaptured = [];
-    await saveCloudSettings();
+      // The token is never echoed back to the browser.
+      const list = await auth(owner, ownerSession).get('/api/backups');
+      expect(list.status).toBe(200);
+      expect(list.body.settings.cloudTokenSet).toBe(true);
+      expect('cloudToken' in list.body.settings).toBe(false);
+      expect(JSON.stringify(list.body)).not.toContain('phase3-secret-token');
 
-    // The token is never echoed back to the browser.
-    const list = await auth(owner, ownerSession).get('/api/backups');
-    expect(list.status).toBe(200);
-    expect(list.body.settings.cloudTokenSet).toBe(true);
-    expect('cloudToken' in list.body.settings).toBe(false);
-    expect(JSON.stringify(list.body)).not.toContain('phase3-secret-token');
+      const upload = await auth(owner, ownerSession).post('/api/backups/cloud');
+      expect(upload.status, JSON.stringify(upload.body)).toBe(201);
+      expect(upload.body.verified).toBe(true);
 
-    const upload = await auth(owner, ownerSession).post('/api/backups/cloud');
-    expect(upload.status, JSON.stringify(upload.body)).toBe(201);
-    expect(upload.body.verified).toBe(true);
+      expect(cloudCaptured).toHaveLength(1);
+      const put = cloudCaptured[0]!;
+      expect(put.method).toBe('PUT');
+      expect(put.headers.authorization).toBe('Bearer phase3-secret-token');
+      expect(String(put.headers['x-medimart-backup-checksum'])).toMatch(/^sha256=[0-9a-f]{64}$/);
+      expect(put.body.subarray(0, 15).toString('latin1')).toBe('SQLite format 3');
 
-    expect(cloudCaptured).toHaveLength(1);
-    const put = cloudCaptured[0]!;
-    expect(put.method).toBe('PUT');
-    expect(put.headers.authorization).toBe('Bearer phase3-secret-token');
-    expect(String(put.headers['x-medimart-backup-checksum'])).toMatch(/^sha256=[0-9a-f]{64}$/);
-    expect(put.body.subarray(0, 15).toString('latin1')).toBe('SQLite format 3');
+      const runs = await auth(owner, ownerSession).get('/api/backups/runs');
+      const runList = (runs.body.items ?? runs.body.runs) as {
+        target: string;
+        status: string;
+        checksum: string | null;
+        fileName: string;
+      }[];
+      const cloudRun = runList.find((run) => run.target === 'cloud' && run.status === 'completed');
+      expect(cloudRun).toBeTruthy();
+      expect(cloudRun!.checksum).toMatch(/^[0-9a-f]{64}$/);
+      expect(cloudRun!.fileName).toBe('medimart-backup.sqlite');
 
-    const runs = await auth(owner, ownerSession).get('/api/backups/runs');
-    const runList = (runs.body.items ?? runs.body.runs) as {
-      target: string;
-      status: string;
-      checksum: string | null;
-      fileName: string;
-    }[];
-    const cloudRun = runList.find((run) => run.target === 'cloud' && run.status === 'completed');
-    expect(cloudRun).toBeTruthy();
-    expect(cloudRun!.checksum).toMatch(/^[0-9a-f]{64}$/);
-    expect(cloudRun!.fileName).toBe('medimart-backup.sqlite');
-
-    const audit = await db.all<{ action: string }>('SELECT action FROM audit_logs');
-    expect(audit.map((row) => row.action)).toContain('backup.cloud_created');
-  });
-
-  it('restores from the cloud after downloading and verifying the remote copy', async () => {
-    cloudCaptured = [];
-    await saveCloudSettings();
-    const upload = await auth(owner, ownerSession).post('/api/backups/cloud');
-    expect(upload.status).toBe(201);
-    // The mock now serves the uploaded snapshot for GET downloads.
-    cloudResponseBody = cloudCaptured[0]!.body;
-    rmSync(`${databasePath}.restore-request`, { force: true });
-
-    const restore = await auth(owner, ownerSession).post('/api/backups/restore', {
-      source: 'cloud',
+      const audit = await db.all<{ action: string }>('SELECT action FROM audit_logs');
+      expect(audit.map((row) => row.action)).toContain('backup.cloud_created');
     });
-    expect(restore.status, JSON.stringify(restore.body)).toBe(202);
-    expect(restore.body.source).toBe('cloud');
-    expect(restore.body.verified).toBe(true);
-    const requestFile = JSON.parse(readFileSync(`${databasePath}.restore-request`, 'utf8'));
-    expect(requestFile.source).toBe('cloud');
-    expect(existsSync(`${databasePath}.restore-pending`)).toBe(true);
-    rmSync(`${databasePath}.restore-request`, { force: true });
-    rmSync(`${databasePath}.restore-pending`, { force: true });
-  });
 
-  it('records a failed cloud run when the address is unreachable, without touching the set', async () => {
-    // Reserve a port and close it so the address is guaranteed dead.
-    const throwaway = createServer();
-    await new Promise<void>((resolve) => throwaway.listen(0, '127.0.0.1', resolve));
-    const deadPort = (throwaway.address() as AddressInfo).port;
-    await new Promise<void>((resolve) => throwaway.close(() => resolve()));
+    it('restores from the cloud after downloading and verifying the remote copy', async () => {
+      cloudCaptured = [];
+      await saveCloudSettings();
+      const upload = await auth(owner, ownerSession).post('/api/backups/cloud');
+      expect(upload.status).toBe(201);
+      // The mock now serves the uploaded snapshot for GET downloads.
+      cloudResponseBody = cloudCaptured[0]!.body;
+      rmSync(`${databasePath}.restore-request`, { force: true });
 
-    await saveCloudSettings(true, `http://127.0.0.1:${deadPort}/backup.sqlite`);
-    const failed = await auth(owner, ownerSession).post('/api/backups/cloud');
-    expect(failed.status).toBe(502);
-    expect(failed.body.error.code).toBe('CLOUD_UNREACHABLE');
-
-    const runs = await auth(owner, ownerSession).get('/api/backups/runs');
-    const runList = (runs.body.items ?? runs.body.runs) as {
-      target: string;
-      status: string;
-      errorCode: string | null;
-    }[];
-    const failedRun = runList.find((run) => run.target === 'cloud' && run.status === 'failed');
-    expect(failedRun).toBeTruthy();
-    expect(failedRun!.errorCode).toBe('CLOUD_UNREACHABLE');
-  });
-
-  it('requires configuration and permission before touching cloud or USB targets', async () => {
-    const unconfigured = await auth(owner, ownerSession).post('/api/backups/cloud');
-    expect(unconfigured.status).toBe(409);
-    expect(unconfigured.body.error.code).toBe('CLOUD_NOT_CONFIGURED');
-
-    const cashier = await createStaff('cashier', 'backup-cashier');
-    const denied = await auth(cashier.agent, cashier.session).post('/api/backups/usb', {
-      directory: usbDir,
+      const restore = await auth(owner, ownerSession).post('/api/backups/restore', {
+        source: 'cloud',
+      });
+      expect(restore.status, JSON.stringify(restore.body)).toBe(202);
+      expect(restore.body.source).toBe('cloud');
+      expect(restore.body.verified).toBe(true);
+      const requestFile = JSON.parse(readFileSync(`${databasePath}.restore-request`, 'utf8'));
+      expect(requestFile.source).toBe('cloud');
+      expect(existsSync(`${databasePath}.restore-pending`)).toBe(true);
+      rmSync(`${databasePath}.restore-request`, { force: true });
+      rmSync(`${databasePath}.restore-pending`, { force: true });
     });
-    expect(denied.status).toBe(403);
-    expect(denied.body.error.code).toBe('PERMISSION_DENIED');
-    const deniedCloud = await auth(cashier.agent, cashier.session).post('/api/backups/cloud');
-    expect(deniedCloud.status).toBe(403);
-  });
-});
+
+    it('records a failed cloud run when the address is unreachable, without touching the set', async () => {
+      // Reserve a port and close it so the address is guaranteed dead.
+      const throwaway = createServer();
+      await new Promise<void>((resolve) => throwaway.listen(0, '127.0.0.1', resolve));
+      const deadPort = (throwaway.address() as AddressInfo).port;
+      await new Promise<void>((resolve) => throwaway.close(() => resolve()));
+
+      await saveCloudSettings(true, `http://127.0.0.1:${deadPort}/backup.sqlite`);
+      const failed = await auth(owner, ownerSession).post('/api/backups/cloud');
+      expect(failed.status).toBe(502);
+      expect(failed.body.error.code).toBe('CLOUD_UNREACHABLE');
+
+      const runs = await auth(owner, ownerSession).get('/api/backups/runs');
+      const runList = (runs.body.items ?? runs.body.runs) as {
+        target: string;
+        status: string;
+        errorCode: string | null;
+      }[];
+      const failedRun = runList.find((run) => run.target === 'cloud' && run.status === 'failed');
+      expect(failedRun).toBeTruthy();
+      expect(failedRun!.errorCode).toBe('CLOUD_UNREACHABLE');
+    });
+
+    it('requires configuration and permission before touching cloud or USB targets', async () => {
+      const unconfigured = await auth(owner, ownerSession).post('/api/backups/cloud');
+      expect(unconfigured.status).toBe(409);
+      expect(unconfigured.body.error.code).toBe('CLOUD_NOT_CONFIGURED');
+
+      const cashier = await createStaff('cashier', 'backup-cashier');
+      const denied = await auth(cashier.agent, cashier.session).post('/api/backups/usb', {
+        directory: usbDir,
+      });
+      expect(denied.status).toBe(403);
+      expect(denied.body.error.code).toBe('PERMISSION_DENIED');
+      const deniedCloud = await auth(cashier.agent, cashier.session).post('/api/backups/cloud');
+      expect(deniedCloud.status).toBe(403);
+    });
+  },
+);

@@ -397,9 +397,7 @@ export async function listSales(
   const values: Array<string | number> = [];
 
   if (query.scope) {
-    where.push(
-      `s.branch_id IN (${query.scope.map(() => '?').join(',')})`,
-    );
+    where.push(`s.branch_id IN (${query.scope.map(() => '?').join(',')})`);
     values.push(...query.scope);
   }
   if (query.customerId) {

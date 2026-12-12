@@ -59,39 +59,53 @@ const phase3Permissions: readonly { id: string; code: string; description: strin
 /** Role grants. Owners and administrators hold every Phase 3 capability; shop roles get what their
  * day-to-day work needs. Cashiers and healthcare professionals receive no branch administration. */
 const phase3Grants: readonly { id: string; role: string; permission: string }[] = [
-  ...['branches.view', 'branches.manage', 'stock.transfer.view', 'stock.transfer.create', 'stock.transfer.receive'].map(
-    (permission, index) => ({
-      id: `40000000-0000-4000-8000-00000000031${index}`,
-      role: 'owner',
-      permission,
-    }),
-  ),
-  ...['branches.view', 'branches.manage', 'stock.transfer.view', 'stock.transfer.create', 'stock.transfer.receive'].map(
-    (permission, index) => ({
-      id: `40000000-0000-4000-8000-00000000032${index}`,
-      role: 'administrator',
-      permission,
-    }),
-  ),
-  ...['branches.view', 'stock.transfer.view', 'stock.transfer.create', 'stock.transfer.receive'].map(
-    (permission, index) => ({
-      id: `40000000-0000-4000-8000-00000000033${index}`,
-      role: 'manager',
-      permission,
-    }),
-  ),
+  ...[
+    'branches.view',
+    'branches.manage',
+    'stock.transfer.view',
+    'stock.transfer.create',
+    'stock.transfer.receive',
+  ].map((permission, index) => ({
+    id: `40000000-0000-4000-8000-00000000031${index}`,
+    role: 'owner',
+    permission,
+  })),
+  ...[
+    'branches.view',
+    'branches.manage',
+    'stock.transfer.view',
+    'stock.transfer.create',
+    'stock.transfer.receive',
+  ].map((permission, index) => ({
+    id: `40000000-0000-4000-8000-00000000032${index}`,
+    role: 'administrator',
+    permission,
+  })),
+  ...[
+    'branches.view',
+    'stock.transfer.view',
+    'stock.transfer.create',
+    'stock.transfer.receive',
+  ].map((permission, index) => ({
+    id: `40000000-0000-4000-8000-00000000033${index}`,
+    role: 'manager',
+    permission,
+  })),
   ...['branches.view', 'stock.transfer.view'].map((permission, index) => ({
     id: `40000000-0000-4000-8000-00000000034${index}`,
     role: 'pharmacist',
     permission,
   })),
-  ...['branches.view', 'stock.transfer.view', 'stock.transfer.create', 'stock.transfer.receive'].map(
-    (permission, index) => ({
-      id: `40000000-0000-4000-8000-00000000035${index}`,
-      role: 'storekeeper',
-      permission,
-    }),
-  ),
+  ...[
+    'branches.view',
+    'stock.transfer.view',
+    'stock.transfer.create',
+    'stock.transfer.receive',
+  ].map((permission, index) => ({
+    id: `40000000-0000-4000-8000-00000000035${index}`,
+    role: 'storekeeper',
+    permission,
+  })),
 ];
 
 const branchesCore: Migration = {

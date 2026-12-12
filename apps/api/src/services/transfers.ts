@@ -193,7 +193,8 @@ async function createTransferWithin(
         [item.productId],
       )
     )[0];
-    if (!product) throw new ApiError(404, 'PRODUCT_NOT_FOUND', 'A selected product does not exist.');
+    if (!product)
+      throw new ApiError(404, 'PRODUCT_NOT_FOUND', 'A selected product does not exist.');
     if (product.status !== 'active')
       throw new ApiError(409, 'PRODUCT_INACTIVE', `${product.name} is not active.`);
     if (item.batchId) {
@@ -316,9 +317,10 @@ export async function receiveTransfer(
         to_branch_id: string;
         status: TransferStatus;
         reference: string;
-      }>('SELECT from_branch_id, to_branch_id, status, reference FROM stock_transfers WHERE id = ?', [
-        id,
-      ])
+      }>(
+        'SELECT from_branch_id, to_branch_id, status, reference FROM stock_transfers WHERE id = ?',
+        [id],
+      )
     )[0];
     if (!transfer) throw new ApiError(404, 'TRANSFER_NOT_FOUND', 'That transfer does not exist.');
     if (transfer.status === 'received')
@@ -495,7 +497,11 @@ export async function cancelTransfer(
     if (!transfer) throw new ApiError(404, 'TRANSFER_NOT_FOUND', 'That transfer does not exist.');
     assertBranchAccess(auth, transfer.from_branch_id);
     if (transfer.status !== 'pending' && transfer.status !== 'in_transit')
-      throw new ApiError(409, 'TRANSFER_STATE', 'Only pending or in-transit transfers can be cancelled.');
+      throw new ApiError(
+        409,
+        'TRANSFER_STATE',
+        'Only pending or in-transit transfers can be cancelled.',
+      );
     await tx.run(
       `UPDATE stock_transfers SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?
        WHERE id = ? AND status IN ('pending','in_transit')`,

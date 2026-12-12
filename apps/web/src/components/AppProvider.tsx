@@ -58,18 +58,15 @@ export function AppProvider({ runtime, children }: { runtime: Runtime; children:
     toastSeq.current += 1;
     setToast({ message, tone, id: toastSeq.current });
   }, []);
-  const setActiveBranch = useCallback(
-    (branchId: string | null) => {
-      setSelectedBranchId(branchId);
-      try {
-        if (branchId) window.localStorage.setItem(BRANCH_STORAGE_KEY, branchId);
-        else window.localStorage.removeItem(BRANCH_STORAGE_KEY);
-      } catch {
-        // Storage can be unavailable in private mode; the in-memory selection still applies.
-      }
-    },
-    [],
-  );
+  const setActiveBranch = useCallback((branchId: string | null) => {
+    setSelectedBranchId(branchId);
+    try {
+      if (branchId) window.localStorage.setItem(BRANCH_STORAGE_KEY, branchId);
+      else window.localStorage.removeItem(BRANCH_STORAGE_KEY);
+    } catch {
+      // Storage can be unavailable in private mode; the in-memory selection still applies.
+    }
+  }, []);
   /**
    * Phase 3: the branch every request is scoped to, derived during render. Unrestricted
    * accounts never send a header; confined accounts always work inside one of their assigned

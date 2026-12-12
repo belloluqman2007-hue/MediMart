@@ -190,9 +190,7 @@ export async function getProductDetail(
   const row = await loadProduct(db, id, scope);
   const days = alertDays ?? (await expiryAlertDays(db));
   const batches = await listBatchesForProduct(db, id, days);
-  const movementFilter = scope
-    ? ` AND m.branch_id IN (${scope.map(() => '?').join(',')})`
-    : '';
+  const movementFilter = scope ? ` AND m.branch_id IN (${scope.map(() => '?').join(',')})` : '';
   const movements = await db.all<MovementRow>(
     `${movementSelect} WHERE m.product_id = ?${movementFilter} ORDER BY m.created_at DESC, m.id DESC LIMIT 10`,
     [...(scope ?? []), id],

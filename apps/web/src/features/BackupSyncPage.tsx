@@ -172,8 +172,7 @@ export function BackupSyncPage() {
   const [usbDirectoryEdit, setUsbDirectoryEdit] = useState<string | null>(null);
   const cloudEnabled = cloudDraft.enabled ?? backups?.settings.cloudEnabled ?? false;
   const cloudUrl = cloudDraft.url ?? backups?.settings.cloudUrl ?? '';
-  const cloudIntervalHours =
-    cloudDraft.intervalHours ?? backups?.settings.cloudIntervalHours ?? 24;
+  const cloudIntervalHours = cloudDraft.intervalHours ?? backups?.settings.cloudIntervalHours ?? 24;
   const usbDirectory = usbDirectoryEdit ?? backups?.settings.usbDirectory ?? '';
   const [verifyResult, setVerifyResult] = useState<{
     fileName: string;
@@ -341,7 +340,9 @@ export function BackupSyncPage() {
     setBusy('restore');
     setError(null);
     try {
-      await api.request('/api/backups/restore', 'POST',
+      await api.request(
+        '/api/backups/restore',
+        'POST',
         externalRestore === 'usb'
           ? { source: 'usb', fileName: 'medimart-usb-backup.sqlite' }
           : { source: 'cloud' },
@@ -652,7 +653,10 @@ export function BackupSyncPage() {
         <div className="backup-sync-grid" style={{ marginTop: 12 }}>
           <div>
             <h3 className="small eyebrow">Cloud target</h3>
-            <Field label="Backup address" hint="The exact HTTPS address that receives the backup file.">
+            <Field
+              label="Backup address"
+              hint="The exact HTTPS address that receives the backup file."
+            >
               <input
                 className="input"
                 value={cloudUrl}
@@ -696,7 +700,10 @@ export function BackupSyncPage() {
                 }
               />
             </Field>
-            <label className="field-label" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <label
+              className="field-label"
+              style={{ display: 'flex', gap: 8, alignItems: 'center' }}
+            >
               <input
                 type="checkbox"
                 checked={cloudEnabled}
@@ -708,7 +715,9 @@ export function BackupSyncPage() {
             </label>
             <p className="small muted">
               Last cloud run:{' '}
-              {backups?.settings.cloudLastRunAt ? formatDateTime(backups.settings.cloudLastRunAt) : 'never'}
+              {backups?.settings.cloudLastRunAt
+                ? formatDateTime(backups.settings.cloudLastRunAt)
+                : 'never'}
             </p>
             {canManage && (
               <div className="table-actions" style={{ marginTop: 8 }}>
@@ -732,7 +741,10 @@ export function BackupSyncPage() {
 
           <div>
             <h3 className="small eyebrow">USB / flash drive</h3>
-            <Field label="Drive folder" hint="The folder on the plugged-in drive that holds the backup set.">
+            <Field
+              label="Drive folder"
+              hint="The folder on the plugged-in drive that holds the backup set."
+            >
               <input
                 className="input"
                 value={usbDirectory}
@@ -762,7 +774,11 @@ export function BackupSyncPage() {
             </p>
             {canManage && (
               <div className="table-actions" style={{ marginTop: 8 }}>
-                <Button variant="secondary" disabled={busy !== null} onClick={() => void runUsbBackup()}>
+                <Button
+                  variant="secondary"
+                  disabled={busy !== null}
+                  onClick={() => void runUsbBackup()}
+                >
                   <Usb size={14} /> Back up to USB now
                 </Button>
                 <Button
@@ -943,7 +959,11 @@ export function BackupSyncPage() {
                     </td>
                     <td className="small">{formatDateTime(run.startedAt)}</td>
                     <td className="small">
-                      {run.fileName ? <code className="backup-file-chip">{run.fileName}</code> : '—'}
+                      {run.fileName ? (
+                        <code className="backup-file-chip">{run.fileName}</code>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="small">
                       {run.status === 'failed'
@@ -961,7 +981,9 @@ export function BackupSyncPage() {
           <div className="backup-empty-state">
             <Database size={24} />
             <strong>No backup runs recorded yet</strong>
-            <p className="small muted">Manual, USB and cloud runs appear here as soon as they finish.</p>
+            <p className="small muted">
+              Manual, USB and cloud runs appear here as soon as they finish.
+            </p>
           </div>
         )}
       </section>
@@ -1166,7 +1188,9 @@ export function BackupSyncPage() {
       </Modal>
       <ConfirmDialog
         open={externalRestore !== null}
-        title={externalRestore === 'usb' ? 'Restore from the USB set?' : 'Restore from the cloud copy?'}
+        title={
+          externalRestore === 'usb' ? 'Restore from the USB set?' : 'Restore from the cloud copy?'
+        }
         message={
           externalRestore === 'usb'
             ? 'The USB backup set will replace all current business data after MediMart restarts. A safety copy of the current database is kept.'

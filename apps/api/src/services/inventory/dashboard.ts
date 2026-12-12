@@ -35,9 +35,7 @@ export async function inventoryDashboard(
   cutoff.setUTCDate(cutoff.getUTCDate() + expiryDays);
   const alertCutoff = cutoff.toISOString().slice(0, 10);
   const scopeValues = scope ?? [];
-  const salesBranchFilter = scope
-    ? ` AND s.branch_id IN (${scope.map(() => '?').join(',')})`
-    : '';
+  const salesBranchFilter = scope ? ` AND s.branch_id IN (${scope.map(() => '?').join(',')})` : '';
   const movementBranchFilter = scope
     ? ` AND m.branch_id IN (${scope.map(() => '?').join(',')})`
     : '';
@@ -84,16 +82,7 @@ export async function inventoryDashboard(
           WHERE quantity_remaining > 0 AND expiry_date IS NOT NULL AND expiry_date >= ? AND expiry_date <= ?) AS near_expiry_units,
         (SELECT COUNT(*) FROM suppliers WHERE deleted_at IS NULL AND status='active') AS suppliers,
         (SELECT COUNT(*) FROM categories) AS categories`,
-      [
-        ...scopeValues,
-        ...scopeValues,
-        today,
-        today,
-        today,
-        alertCutoff,
-        today,
-        alertCutoff,
-      ],
+      [...scopeValues, ...scopeValues, today, today, today, alertCutoff, today, alertCutoff],
     )
   )[0]!;
 

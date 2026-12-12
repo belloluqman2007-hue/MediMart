@@ -252,23 +252,21 @@ export function registerSyncRoutes(
         'RESTORE_REQUIRES_STOP',
         'Stop the MediMart server, then restore the backup file from your backup folder.',
       );
-    res
-      .status(202)
-      .json(
-        await prepareRestore(
-          db,
-          who,
-          requestId,
-          input.fileName ?? '',
-          context.restoreRequestFile,
-          context.backupDirectory,
-          {
-            source,
-            directory: input.directory,
-            databasePath: context.databasePath,
-          },
-        ),
-      );
+    res.status(202).json(
+      await prepareRestore(
+        db,
+        who,
+        requestId,
+        input.fileName ?? '',
+        context.restoreRequestFile,
+        context.backupDirectory,
+        {
+          source,
+          directory: input.directory,
+          databasePath: context.databasePath,
+        },
+      ),
+    );
   });
 
   void BACKUP_FILE_PATTERN;

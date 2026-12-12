@@ -139,13 +139,9 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
     const input = inventorySettingsSchema.parse(req.body);
     res.json(await saveInventorySettings(db, req.auth!, req.requestId, input.expiryAlertDays));
   });
-  app.get(
-    '/api/inventory/reconciliation',
-    ...guard('inventory.reports.view'),
-    async (req, res) => {
-      res.json(await reconciliation(db, readScope(req.auth!)));
-    },
-  );
+  app.get('/api/inventory/reconciliation', ...guard('inventory.reports.view'), async (req, res) => {
+    res.json(await reconciliation(db, readScope(req.auth!)));
+  });
 
   // --- Products ------------------------------------------------------------------
   app.get('/api/products', ...guard('inventory.view'), async (req, res) => {
@@ -178,7 +174,9 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
     res.status(201).json(await createProduct(db, context, requestId, input));
   });
   app.get('/api/products/:id', ...guard('inventory.view'), async (req, res) => {
-    res.json(await getProductDetail(db, uuidSchema.parse(req.params.id), undefined, readScope(req.auth!)));
+    res.json(
+      await getProductDetail(db, uuidSchema.parse(req.params.id), undefined, readScope(req.auth!)),
+    );
   });
   app.put('/api/products/:id', ...guard('products.edit'), async (req, res) => {
     const input = productInputSchema.parse(req.body);

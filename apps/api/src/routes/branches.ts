@@ -88,9 +88,9 @@ export function registerBranchRoutes(app: Express, db: Database, auth: AuthServi
   app.post('/api/branches/:id/staff', ...guard('branches.manage'), async (req, res) => {
     const input = assignBranchStaffSchema.parse(req.body);
     const { auth: who, requestId } = meta(req);
-    res.status(201).json(
-      await assignBranchStaff(db, who, requestId, uuidSchema.parse(req.params.id), input),
-    );
+    res
+      .status(201)
+      .json(await assignBranchStaff(db, who, requestId, uuidSchema.parse(req.params.id), input));
   });
 
   app.delete('/api/branches/:id/staff/:userId', ...guard('branches.manage'), async (req, res) => {

@@ -939,7 +939,9 @@ export async function reconciliation(
       batchQuantity: batch,
       batchTracked: tracked,
       // The batch total only matches a branch balance when viewing the whole business.
-      consistent: scope ? balance === ledger : balance === ledger && (!tracked || balance === batch),
+      consistent: scope
+        ? balance === ledger
+        : balance === ledger && (!tracked || balance === batch),
     };
   });
   return {

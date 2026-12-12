@@ -26,7 +26,14 @@ import { useApp } from '../lib/context';
 import { errorMessage } from '../lib/api';
 import { Badge, Button, FormError, Modal, PageHeading } from '../components/ui';
 import { formatDateTime, useAsync } from './inventory/lib';
-import { ConfirmDialog, ErrorBlock, Field, LoadingBlock, SearchField, StatusBadge } from './inventory/shared';
+import {
+  ConfirmDialog,
+  ErrorBlock,
+  Field,
+  LoadingBlock,
+  SearchField,
+  StatusBadge,
+} from './inventory/shared';
 
 type StaffRow = {
   id: string;
@@ -44,9 +51,21 @@ type BranchDraft = {
   notes: string;
 };
 
-type TransferLine = { productId: string; productName: string; unitSymbol: string; quantity: number };
+type TransferLine = {
+  productId: string;
+  productName: string;
+  unitSymbol: string;
+  quantity: number;
+};
 
-const emptyDraft: BranchDraft = { code: '', name: '', location: '', phone: '', email: '', notes: '' };
+const emptyDraft: BranchDraft = {
+  code: '',
+  name: '',
+  location: '',
+  phone: '',
+  email: '',
+  notes: '',
+};
 
 const transferTone = (status: StockTransferSummary['status']) =>
   status === 'received'
@@ -64,7 +83,9 @@ const transferTone = (status: StockTransferSummary['status']) =>
 export function BranchesPage() {
   const { api, user, notify, activeBranchId } = useApp();
   const canManage = Boolean(user && hasPermission(user.permissions, 'branches.manage'));
-  const canCreateTransfer = Boolean(user && hasPermission(user.permissions, 'stock.transfer.create'));
+  const canCreateTransfer = Boolean(
+    user && hasPermission(user.permissions, 'stock.transfer.create'),
+  );
   const canReceive = Boolean(user && hasPermission(user.permissions, 'stock.transfer.receive'));
 
   const [tab, setTab] = useState<'branches' | 'transfers'>('branches');
@@ -93,7 +114,9 @@ export function BranchesPage() {
   const detail = useAsync(async () => {
     if (!selectedId) return null;
     const branch = await api.request<BranchSummary>(`/api/branches/${selectedId}`);
-    const staff = await api.request<{ items: BranchStaffMember[] }>(`/api/branches/${selectedId}/staff`);
+    const staff = await api.request<{ items: BranchStaffMember[] }>(
+      `/api/branches/${selectedId}/staff`,
+    );
     return { branch, staff: staff.items };
   }, [selectedId, nonce]);
   const stock = useAsync(async () => {
@@ -121,7 +144,8 @@ export function BranchesPage() {
   const [staffPickerOpen, setStaffPickerOpen] = useState(false);
   const [staffSearch, setStaffSearch] = useState('');
   const staffDirectory = useAsync(
-    () => api.request<{ users: StaffRow[] }>(`/api/staff?search=${encodeURIComponent(staffSearch)}`),
+    () =>
+      api.request<{ users: StaffRow[] }>(`/api/staff?search=${encodeURIComponent(staffSearch)}`),
     [staffSearch, staffPickerOpen],
   );
 
@@ -143,9 +167,13 @@ export function BranchesPage() {
   const [transferLines, setTransferLines] = useState<TransferLine[]>([]);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [transferTarget, setTransferTarget] = useState<StockTransferDetail | null>(null);
-  const [transferAction, setTransferAction] = useState<'dispatch' | 'receive' | 'cancel' | null>(null);
+  const [transferAction, setTransferAction] = useState<'dispatch' | 'receive' | 'cancel' | null>(
+    null,
+  );
 
-  const activeBranches = (branches.data?.items ?? []).filter((branch) => branch.status === 'active');
+  const activeBranches = (branches.data?.items ?? []).filter(
+    (branch) => branch.status === 'active',
+  );
 
   async function submitCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -178,20 +206,20 @@ export function BranchesPage() {
     setAssistError(null);
     setBusy(true);
     try {
-      const result = await api.request<{ branch: BranchSummary; assigned: number; openingTransferId: string | null }>(
-        '/api/branches/assist',
-        'POST',
-        {
-          name: assistName.trim(),
-          ...(assistLocation.trim() ? { location: assistLocation.trim() } : {}),
-          ...(assistNotes.trim() ? { notes: assistNotes.trim() } : {}),
-          assignUserIds: assistStaffIds,
-          openingStock: assistLines.map((line) => ({
-            productId: line.productId,
-            quantity: line.quantity,
-          })),
-        },
-      );
+      const result = await api.request<{
+        branch: BranchSummary;
+        assigned: number;
+        openingTransferId: string | null;
+      }>('/api/branches/assist', 'POST', {
+        name: assistName.trim(),
+        ...(assistLocation.trim() ? { location: assistLocation.trim() } : {}),
+        ...(assistNotes.trim() ? { notes: assistNotes.trim() } : {}),
+        assignUserIds: assistStaffIds,
+        openingStock: assistLines.map((line) => ({
+          productId: line.productId,
+          quantity: line.quantity,
+        })),
+      });
       notify(
         result.openingTransferId
           ? `${result.branch.name} created — ${result.assigned} staff assigned, opening-stock transfer prepared.`
@@ -274,7 +302,10 @@ export function BranchesPage() {
         fromBranchId: transferFrom,
         toBranchId: transferTo,
         ...(transferNote.trim() ? { note: transferNote.trim() } : {}),
-        items: transferLines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+        items: transferLines.map((line) => ({
+          productId: line.productId,
+          quantity: line.quantity,
+        })),
       });
       notify(`Transfer ${created.reference} created.`, 'success');
       setTransferOpen(false);
@@ -353,7 +384,12 @@ export function BranchesPage() {
         }
       />
 
-      <div className="segmented-control" role="tablist" aria-label="Branch views" style={{ marginBottom: 16 }}>
+      <div
+        className="segmented-control"
+        role="tablist"
+        aria-label="Branch views"
+        style={{ marginBottom: 16 }}
+      >
         <button
           role="tab"
           aria-selected={tab === 'branches'}
@@ -465,7 +501,11 @@ export function BranchesPage() {
             {canCreateTransfer && activeBranches.length >= 2 && (
               <Button
                 onClick={() => {
-                  setTransferFrom(activeBranches.find((b) => b.id === activeBranchId)?.id ?? activeBranches[0]?.id ?? '');
+                  setTransferFrom(
+                    activeBranches.find((b) => b.id === activeBranchId)?.id ??
+                      activeBranches[0]?.id ??
+                      '',
+                  );
                   setTransferTo('');
                   setTransferNote('');
                   setTransferLines([]);
@@ -502,7 +542,9 @@ export function BranchesPage() {
                 <ArrowLeftRight size={28} />
               </div>
               <h3>No transfers yet</h3>
-              <p className="small muted">Move stock between branches and track dispatch to receipt.</p>
+              <p className="small muted">
+                Move stock between branches and track dispatch to receipt.
+              </p>
             </div>
           ) : (
             <div className="table-scroll">
@@ -651,7 +693,10 @@ export function BranchesPage() {
                   <li key={member.userId}>
                     <span>
                       <strong>{member.fullName}</strong>
-                      <span className="small muted"> · {member.roles.join(', ') || 'no roles'}</span>
+                      <span className="small muted">
+                        {' '}
+                        · {member.roles.join(', ') || 'no roles'}
+                      </span>
                     </span>
                     {canManage && (
                       <Button
@@ -753,7 +798,10 @@ export function BranchesPage() {
               placeholder="Ikeja Main"
             />
           </Field>
-          <Field label="Code" hint="Letters, numbers and hyphens. Leave blank to derive it from the name.">
+          <Field
+            label="Code"
+            hint="Letters, numbers and hyphens. Leave blank to derive it from the name."
+          >
             <input
               className="input"
               required
@@ -870,7 +918,9 @@ export function BranchesPage() {
                     ],
               )
             }
-            onRemove={(id) => setAssistLines((current) => current.filter((line) => line.productId !== id))}
+            onRemove={(id) =>
+              setAssistLines((current) => current.filter((line) => line.productId !== id))
+            }
             onQuantity={(id, quantity) =>
               setAssistLines((current) =>
                 current.map((line) => (line.productId === id ? { ...line, quantity } : line)),
@@ -972,7 +1022,11 @@ export function BranchesPage() {
                       <strong>{row.fullName}</strong>
                       <span className="small muted"> · {row.email}</span>
                     </span>
-                    <Button variant="secondary" disabled={busy} onClick={() => void addStaff(row.id)}>
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void addStaff(row.id)}
+                    >
                       Assign
                     </Button>
                   </li>
@@ -1043,7 +1097,9 @@ export function BranchesPage() {
                     ],
               )
             }
-            onRemove={(id) => setTransferLines((current) => current.filter((line) => line.productId !== id))}
+            onRemove={(id) =>
+              setTransferLines((current) => current.filter((line) => line.productId !== id))
+            }
             onQuantity={(id, quantity) =>
               setTransferLines((current) =>
                 current.map((line) => (line.productId === id ? { ...line, quantity } : line)),
@@ -1136,7 +1192,13 @@ export function BranchesPage() {
               ? 'The transfer moves to in-transit. Stock leaves the sending branch when it is received.'
               : 'The transfer will be cancelled. No stock has moved.'
         }
-        confirmLabel={transferAction === 'receive' ? 'Receive' : transferAction === 'dispatch' ? 'Dispatch' : 'Cancel transfer'}
+        confirmLabel={
+          transferAction === 'receive'
+            ? 'Receive'
+            : transferAction === 'dispatch'
+              ? 'Dispatch'
+              : 'Cancel transfer'
+        }
         danger={transferAction === 'cancel'}
         busy={busy}
         onConfirm={() => void runTransferAction()}
@@ -1183,7 +1245,10 @@ function PickerList({
                 <strong>{row.label}</strong>
                 <span className="small muted"> · {row.sub}</span>
               </span>
-              <Button variant={row.selected ? 'primary' : 'secondary'} onClick={() => onToggle(row.id)}>
+              <Button
+                variant={row.selected ? 'primary' : 'secondary'}
+                onClick={() => onToggle(row.id)}
+              >
                 {row.selected ? 'Selected' : 'Add'}
               </Button>
             </li>
@@ -1225,7 +1290,12 @@ function ProductPicker({
   return (
     <div>
       <h3 className="small eyebrow">Products</h3>
-      <SearchField value={search} onChange={setSearch} placeholder="Search products to add…" label="Search products" />
+      <SearchField
+        value={search}
+        onChange={setSearch}
+        placeholder="Search products to add…"
+        label="Search products"
+      />
       {deferred.trim().length >= 2 && (
         <ul className="notification-list">
           {(matches.data ?? []).map((product) => (
@@ -1272,12 +1342,18 @@ function ProductPicker({
                       min={1}
                       value={line.quantity}
                       aria-label={`Quantity for ${line.productName}`}
-                      onChange={(event) => onQuantity(line.productId, Math.max(1, Number(event.target.value) || 1))}
+                      onChange={(event) =>
+                        onQuantity(line.productId, Math.max(1, Number(event.target.value) || 1))
+                      }
                     />{' '}
                     <span className="small muted">{line.unitSymbol}</span>
                   </td>
                   <td>
-                    <Button variant="ghost" onClick={() => onRemove(line.productId)} aria-label={`Remove ${line.productName}`}>
+                    <Button
+                      variant="ghost"
+                      onClick={() => onRemove(line.productId)}
+                      aria-label={`Remove ${line.productName}`}
+                    >
                       <Trash2 size={14} />
                     </Button>
                   </td>

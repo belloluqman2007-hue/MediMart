@@ -25,11 +25,7 @@ export function readScope(auth: AuthContext): BranchScope {
 /** Refuse any attempt by a confined account to touch a branch it is not assigned to. */
 export function assertBranchAccess(auth: AuthContext, branchId: string) {
   if (auth.user.branchIds.length > 0 && !auth.user.branchIds.includes(branchId))
-    throw new ApiError(
-      403,
-      'BRANCH_ACCESS_DENIED',
-      'Your account is not assigned to that branch.',
-    );
+    throw new ApiError(403, 'BRANCH_ACCESS_DENIED', 'Your account is not assigned to that branch.');
 }
 
 /**
@@ -53,10 +49,9 @@ export async function resolveWriteBranch(
   }
   assertBranchAccess(auth, candidate);
   const row = (
-    await tx.all<{ id: string; status: string }>(
-      'SELECT id, status FROM branches WHERE id = ?',
-      [candidate],
-    )
+    await tx.all<{ id: string; status: string }>('SELECT id, status FROM branches WHERE id = ?', [
+      candidate,
+    ])
   )[0];
   if (!row) throw new ApiError(404, 'BRANCH_NOT_FOUND', 'That branch does not exist.');
   if (row.status !== 'active')

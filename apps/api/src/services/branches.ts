@@ -86,7 +86,11 @@ export async function listBranches(db: SqlExecutor, auth: AuthContext): Promise<
   return items;
 }
 
-export async function getBranch(db: SqlExecutor, auth: AuthContext, id: string): Promise<BranchSummary> {
+export async function getBranch(
+  db: SqlExecutor,
+  auth: AuthContext,
+  id: string,
+): Promise<BranchSummary> {
   assertBranchAccess(auth, id);
   const row = (await db.all<BranchRow>('SELECT * FROM branches WHERE id = ?', [id]))[0];
   if (!row) throw new ApiError(404, 'BRANCH_NOT_FOUND', 'That branch does not exist.');
@@ -164,11 +168,22 @@ export async function assistBranchSetup(
     await tx.run(
       `INSERT INTO branches (id,code,name,location,phone,notes,is_default,created_by)
        VALUES (?,?,?,?,?,?,0,?)`,
-      [id, code, input.name, input.location ?? null, input.phone ?? null, input.notes ?? null, auth.user.id],
+      [
+        id,
+        code,
+        input.name,
+        input.location ?? null,
+        input.phone ?? null,
+        input.notes ?? null,
+        auth.user.id,
+      ],
     );
     for (const userId of new Set(input.assignUserIds)) {
-      const user = await tx.all('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL', [userId]);
-      if (!user[0]) throw new ApiError(404, 'USER_NOT_FOUND', 'A selected staff account does not exist.');
+      const user = await tx.all('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL', [
+        userId,
+      ]);
+      if (!user[0])
+        throw new ApiError(404, 'USER_NOT_FOUND', 'A selected staff account does not exist.');
       await tx.run(
         'INSERT OR IGNORE INTO branch_assignments (id,user_id,branch_id,assigned_by) VALUES (?,?,?,?)',
         [crypto.randomUUID(), userId, id, auth.user.id],
@@ -379,7 +394,7 @@ export async function listBranchStock(
   const where: string[] = ['b.branch_id = ?'];
   const values: Array<string | number> = [branchId];
   if (query.search) {
-    where.push('(p.name LIKE ? ESCAPE \'\\\' OR p.sku LIKE ? ESCAPE \'\\\')');
+    where.push("(p.name LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\')");
     const pattern = `%${query.search.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
     values.push(pattern, pattern);
   }
