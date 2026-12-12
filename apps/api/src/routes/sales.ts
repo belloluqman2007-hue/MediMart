@@ -20,6 +20,7 @@ import {
 } from '@medimart/shared';
 import { requireAuth, requirePermission } from '../middleware/security';
 import type { AuthService } from '../services/auth';
+import { readScope } from '../services/branch-access';
 import { listPosProducts, lookupPosProductByCode, posBootstrap } from '../services/sales/catalog';
 import {
   createCustomer,
@@ -70,20 +71,27 @@ export function registerSalesRoutes(app: Express, db: Database, auth: AuthServic
     res.json(await posBootstrap(db));
   });
   app.get('/api/pos/products', ...guard('pos.access'), async (req, res) => {
-    res.json(await listPosProducts(db, posCatalogQuerySchema.parse(req.query)));
+    res.json(
+      await listPosProducts(db, {
+        ...posCatalogQuerySchema.parse(req.query),
+        scope: readScope(req.auth!),
+      }),
+    );
   });
   app.get('/api/pos/lookup', ...guard('pos.access'), async (req, res) => {
     const { code } = posLookupQuerySchema.parse(req.query);
-    res.json({ product: await lookupPosProductByCode(db, code) });
+    res.json({ product: await lookupPosProductByCode(db, code, readScope(req.auth!)) });
   });
 
   // --- Sales & Receipts ----------------------------------------------------------
   app.get('/api/sales/summary', ...guard('sales.view'), async (req, res) => {
     const includeProfit = hasPermission(req.auth!.user.permissions, 'reports.view');
-    res.json(await salesDashboardSummary(db, includeProfit));
+    res.json(await salesDashboardSummary(db, includeProfit, readScope(req.auth!)));
   });
   app.get('/api/sales', ...guard('sales.view'), async (req, res) => {
-    res.json(await listSales(db, saleListQuerySchema.parse(req.query)));
+    res.json(
+      await listSales(db, { ...saleListQuerySchema.parse(req.query), scope: readScope(req.auth!) }),
+    );
   });
   app.post('/api/sales', ...guard('sales.create'), async (req, res) => {
     const input = saleCreateSchema.parse(req.body);
@@ -93,10 +101,10 @@ export function registerSalesRoutes(app: Express, db: Database, auth: AuthServic
   });
   app.get('/api/sales/receipt/:receiptNumber', ...guard('sales.view'), async (req, res) => {
     const receiptNumber = receiptNumberParamSchema.parse(req.params.receiptNumber);
-    res.json(await getSaleByReceiptNumber(db, receiptNumber));
+    res.json(await getSaleByReceiptNumber(db, receiptNumber, readScope(req.auth!)));
   });
   app.get('/api/sales/:id', ...guard('sales.view'), async (req, res) => {
-    res.json(await getSaleDetail(db, uuidSchema.parse(req.params.id)));
+    res.json(await getSaleDetail(db, uuidSchema.parse(req.params.id), readScope(req.auth!)));
   });
   app.post('/api/sales/:id/void', ...guard('sales.void'), async (req, res) => {
     const input = saleVoidSchema.parse(req.body);
@@ -166,6 +174,11 @@ export function registerSalesRoutes(app: Express, db: Database, auth: AuthServic
 
   // --- Financial & Sales Reports -------------------------------------------------
   app.get('/api/reports/sales', ...guard('reports.view'), async (req, res) => {
-    res.json(await salesFinancialReport(db, salesReportQuerySchema.parse(req.query)));
+    res.json(
+      await salesFinancialReport(db, {
+        ...salesReportQuerySchema.parse(req.query),
+        scope: readScope(req.auth!),
+      }),
+    );
   });
 }

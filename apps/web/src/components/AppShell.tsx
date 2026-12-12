@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import {
   ArrowRight,
   Bell,
+  Building2,
   ChevronDown,
   ChevronRight,
   CircleHelp,
@@ -234,6 +235,7 @@ export function AppShell() {
           </span>
           <ChevronDown size={15} />
         </Link>
+        <BranchSwitcher />
         <nav className="sidebar-nav">
           {navigationGroups.map((group) => (
             <div
@@ -566,5 +568,56 @@ export function AppShell() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+/** Phase 3: confined accounts pick which assigned branch they are working in. */
+function BranchSwitcher() {
+  const { user, api, activeBranchId, setActiveBranch } = useApp();
+  const canSwitch = Boolean(
+    user && user.branchIds.length > 0 && hasPermission(user.permissions, 'branches.view'),
+  );
+  const [branches, setBranches] = useState<{ id: string; name: string; status: string }[]>([]);
+  useEffect(() => {
+    if (!canSwitch) return;
+    let active = true;
+    void api
+      .request<{ items: { id: string; name: string; status: string }[] }>('/api/branches')
+      .then((result) => {
+        if (active) setBranches(result.items);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api, canSwitch]);
+  if (!canSwitch) return null;
+  const currentName = branches.find((item) => item.id === activeBranchId)?.name;
+  return (
+    <label className="workspace-switcher branch-switcher">
+      <span className="workspace-icon">
+        <Building2 size={18} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <strong>{currentName ?? 'Assigned branch'}</strong>
+        <small>Working branch</small>
+      </span>
+      <select
+        aria-label="Working branch"
+        value={activeBranchId ?? ''}
+        onChange={(event) => setActiveBranch(event.target.value || null)}
+      >
+        {branches
+          .filter((item) => item.status === 'active' || item.id === activeBranchId)
+          .map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        {activeBranchId && !branches.some((item) => item.id === activeBranchId) && (
+          <option value={activeBranchId}>Current branch</option>
+        )}
+      </select>
+    </label>
   );
 }

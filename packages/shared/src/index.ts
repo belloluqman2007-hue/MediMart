@@ -1,3 +1,4 @@
+export * from './branches';
 export * from './contracts';
 export * from './inventory';
 export * from './permissions';

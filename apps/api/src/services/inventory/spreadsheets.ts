@@ -246,6 +246,8 @@ export type ProductExportFilter = {
   status?: string;
   stock?: 'low' | 'out' | 'in';
   categoryId?: string;
+  /** Branches the exporter may see; null/undefined means business-wide stock. */
+  scope?: string[] | null;
 };
 
 function safeSpreadsheetText(value: unknown): string | number {
@@ -345,16 +347,28 @@ async function filteredProductRows(db: SqlExecutor, filter: ProductExportFilter)
     clauses.push(
       'p.reorder_level>0 AND COALESCE(sb.quantity,0)>0 AND COALESCE(sb.quantity,0)<=p.reorder_level',
     );
+  const scopeParams = filter.scope && filter.scope.length > 0 ? filter.scope : [];
+  const scoped = scopeParams.length > 0;
+  const balanceJoin = scoped
+    ? `LEFT JOIN branch_stock_balances sb ON sb.product_id=p.id AND sb.branch_id IN (${scopeParams
+        .map(() => '?')
+        .join(',')})`
+    : 'LEFT JOIN stock_balances sb ON sb.product_id=p.id';
+  // Batch acquisition costs are business-wide, so a branch-scoped export values stock at the
+  // catalogue cost instead — the same treatment as the scoped valuation.
+  const stockValueExpr = scoped
+    ? 'COALESCE(sb.quantity,0) * p.purchase_cost_kobo'
+    : stockCostValueSql('p', 'COALESCE(sb.quantity,0)');
   const products = await db.all<ExportProduct>(
     `SELECT p.id,p.name,p.generic_name,p.brand,p.sku,p.barcode,p.product_type,c.name AS category,
       p.dosage_form,p.strength,p.pack_size,p.manufacturer,p.purchase_cost_kobo,p.selling_price_kobo,
       p.reorder_level,u.name AS base_unit,p.is_expiry_tracked,p.status,COALESCE(sb.quantity,0) AS stock_quantity,
       (SELECT MIN(expiry_date) FROM product_batches b WHERE b.product_id=p.id AND b.quantity_remaining>0 AND b.expiry_date IS NOT NULL) AS nearest_expiry,
       (SELECT COUNT(*) FROM product_batches b WHERE b.product_id=p.id AND b.quantity_remaining>0) AS batch_count,
-      ${stockCostValueSql('p', 'COALESCE(sb.quantity,0)')} AS stock_value_cost_kobo
+      ${stockValueExpr} AS stock_value_cost_kobo
      FROM products p LEFT JOIN categories c ON c.id=p.category_id JOIN units u ON u.id=p.base_unit_id
-     LEFT JOIN stock_balances sb ON sb.product_id=p.id WHERE ${clauses.join(' AND ')} ORDER BY p.name COLLATE NOCASE,p.id LIMIT 50001`,
-    values,
+     ${balanceJoin} WHERE ${clauses.join(' AND ')} ORDER BY p.name COLLATE NOCASE,p.id LIMIT 50001`,
+    [...scopeParams, ...values],
   );
   if (products.length > 50_000)
     throw new ApiError(

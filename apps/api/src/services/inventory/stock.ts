@@ -13,6 +13,7 @@ import type {
 } from '@medimart/shared';
 import { decreaseMovementTypes, sha256 } from '@medimart/shared';
 import type { AuthContext } from '../auth';
+import { resolveWriteBranch, type BranchScope } from '../branch-access';
 import { ApiError } from '../../errors';
 import { audit } from '../audit';
 import {
@@ -377,16 +378,29 @@ export async function recordMovement(
     operationFingerprint: string;
     baseQuantity: number;
     adjustmentReason?: boolean;
+    /**
+     * Branch this movement belongs to. Callers that already know it (a void restocking the
+     * branch the sale came from) pass it; everyone else is resolved from the session: the
+     * selected branch, the account's assignment, or the default branch. The global balance row
+     * is updated with the same delta so it always equals the sum of the branch rows.
+     */
+    branchId?: string | null;
   },
 ) {
   const now = new Date().toISOString();
-  const balance = (
+  const branchId = input.branchId ?? (await resolveWriteBranch(tx, context.auth));
+  /*
+   * The per-branch row is the authority for availability and for the movement's balance proof
+   * (previous/new). The global `stock_balances` row keeps its role as the business-wide total,
+   * which is what every pre-Phase-3 join still reads.
+   */
+  const branchRow = (
     await tx.all<{ quantity: number; version: number }>(
-      'SELECT quantity,version FROM stock_balances WHERE product_id = ?',
-      [input.productId],
+      'SELECT quantity,version FROM branch_stock_balances WHERE branch_id = ? AND product_id = ?',
+      [branchId, input.productId],
     )
   )[0];
-  const previous = balance ? Number(balance.quantity) : 0;
+  const previous = branchRow ? Number(branchRow.quantity) : 0;
   const next = previous + input.delta;
   if (next < 0)
     throw new ApiError(
@@ -394,10 +408,42 @@ export async function recordMovement(
       'INSUFFICIENT_STOCK',
       `This would leave negative stock. Only ${previous} base units are available.`,
     );
+  if (branchRow) {
+    const updated = await tx.run(
+      `UPDATE branch_stock_balances SET quantity=?,version=version+1,updated_at=?
+       WHERE branch_id=? AND product_id=? AND version=?`,
+      [next, now, branchId, input.productId, branchRow.version],
+    );
+    if (updated.changes !== 1)
+      throw new ApiError(
+        409,
+        'STOCK_CONFLICT',
+        'The stock balance changed while saving. Reload and try again.',
+      );
+  } else {
+    await tx.run(
+      'INSERT INTO branch_stock_balances (branch_id,product_id,quantity,version,updated_at) VALUES (?,?,?,1,?)',
+      [branchId, input.productId, next, now],
+    );
+  }
+  // Global total: same delta, its own optimistic version guard (unchanged Phase 2 behaviour).
+  const balance = (
+    await tx.all<{ quantity: number; version: number }>(
+      'SELECT quantity,version FROM stock_balances WHERE product_id = ?',
+      [input.productId],
+    )
+  )[0];
+  const globalNext = Number(balance?.quantity ?? 0) + input.delta;
+  if (globalNext < 0)
+    throw new ApiError(
+      409,
+      'INSUFFICIENT_STOCK',
+      `This would leave negative stock. Only ${balance?.quantity ?? 0} base units are available.`,
+    );
   if (balance) {
     const updated = await tx.run(
       'UPDATE stock_balances SET quantity=?,version=version+1,updated_at=? WHERE product_id=? AND version=?',
-      [next, now, input.productId, balance.version],
+      [globalNext, now, input.productId, balance.version],
     );
     if (updated.changes !== 1)
       throw new ApiError(
@@ -408,7 +454,7 @@ export async function recordMovement(
   } else {
     await tx.run(
       'INSERT INTO stock_balances (product_id,quantity,version,updated_at) VALUES (?,?,1,?)',
-      [input.productId, next, now],
+      [input.productId, globalNext, now],
     );
   }
   if (input.batchId) {
@@ -445,8 +491,8 @@ export async function recordMovement(
   }
   const movementId = crypto.randomUUID();
   await tx.run(
-    `INSERT INTO stock_movements (id,operation_id,operation_fingerprint,product_id,batch_id,movement_type,quantity,previous_balance,new_balance,unit_cost_kobo,reason,reference_id,supplier_id,user_id,device_id,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO stock_movements (id,operation_id,operation_fingerprint,product_id,batch_id,movement_type,quantity,previous_balance,new_balance,unit_cost_kobo,reason,reference_id,supplier_id,user_id,device_id,created_at,branch_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       movementId,
       input.operationId,
@@ -464,6 +510,7 @@ export async function recordMovement(
       context.auth.user.id,
       context.auth.deviceId,
       now,
+      branchId,
     ],
   );
   if (input.adjustmentReason) {
@@ -742,10 +789,16 @@ export async function listMovements(
     to?: string;
     page: number;
     pageSize: number;
+    /** Branches the caller may see; null/undefined means unrestricted. */
+    scope?: BranchScope;
   },
 ): Promise<Paginated<MovementSummary>> {
   const where: string[] = [];
   const values: Array<string | number> = [];
+  if (query.scope) {
+    where.push(`m.branch_id IN (${query.scope.map(() => '?').join(',')})`);
+    values.push(...query.scope);
+  }
   if (query.productId) {
     where.push('m.product_id = ?');
     values.push(query.productId);
@@ -785,9 +838,16 @@ export async function listMovements(
   );
 }
 
-export async function getMovement(db: SqlExecutor, id: string): Promise<MovementSummary> {
+export async function getMovement(
+  db: SqlExecutor,
+  id: string,
+  scope?: BranchScope,
+): Promise<MovementSummary> {
   const row = (await db.all<MovementRow>(`${movementSelect} WHERE m.id = ?`, [id]))[0];
   if (!row) throw new ApiError(404, 'MOVEMENT_NOT_FOUND', 'This stock movement does not exist.');
+  // A confined account must not learn whether another branch's movement exists.
+  if (scope && row.branch_id && !scope.includes(row.branch_id))
+    throw new ApiError(404, 'MOVEMENT_NOT_FOUND', 'This stock movement does not exist.');
   return mapMovement(row);
 }
 
@@ -835,7 +895,21 @@ export async function fefoAllocation(
   };
 }
 
-export async function reconciliation(db: SqlExecutor): Promise<ReconciliationReport> {
+export async function reconciliation(
+  db: SqlExecutor,
+  scope?: BranchScope,
+): Promise<ReconciliationReport> {
+  /*
+   * Unrestricted: the business-wide check every Phase 2 screen used — global balance vs the
+   * whole ledger vs batch totals. Confined: the same proof for the caller's branches only —
+   * their branch balances vs the movements stamped to those branches. The batch column stays
+   * business-wide because batches are shared across locations.
+   */
+  const branchCondition = scope ? `AND m.branch_id IN (${scope.map(() => '?').join(',')})` : '';
+  const balanceJoin = scope
+    ? `LEFT JOIN branch_stock_balances b ON b.product_id = p.id AND b.branch_id IN (${scope.map(() => '?').join(',')})`
+    : 'LEFT JOIN stock_balances b ON b.product_id = p.id';
+  const values = scope ?? [];
   const rows = await db.all<{
     product_id: string;
     product_name: string;
@@ -846,10 +920,11 @@ export async function reconciliation(db: SqlExecutor): Promise<ReconciliationRep
   }>(
     `SELECT p.id AS product_id, p.name AS product_name, p.is_expiry_tracked,
       COALESCE(b.quantity, 0) AS balance_quantity,
-      COALESCE((SELECT SUM(m.quantity) FROM stock_movements m WHERE m.product_id = p.id), 0) AS ledger_quantity,
+      COALESCE((SELECT SUM(m.quantity) FROM stock_movements m WHERE m.product_id = p.id ${branchCondition}), 0) AS ledger_quantity,
       COALESCE((SELECT SUM(pb.quantity_remaining) FROM product_batches pb WHERE pb.product_id = p.id), 0) AS batch_quantity
-    FROM products p LEFT JOIN stock_balances b ON b.product_id = p.id
+    FROM products p ${balanceJoin}
     WHERE p.deleted_at IS NULL ORDER BY p.name ASC`,
+    [...values, ...values],
   );
   const mapped = rows.map((row) => {
     const balance = Number(row.balance_quantity);
@@ -863,7 +938,8 @@ export async function reconciliation(db: SqlExecutor): Promise<ReconciliationRep
       ledgerQuantity: ledger,
       batchQuantity: batch,
       batchTracked: tracked,
-      consistent: balance === ledger && (!tracked || balance === batch),
+      // The batch total only matches a branch balance when viewing the whole business.
+      consistent: scope ? balance === ledger : balance === ledger && (!tracked || balance === batch),
     };
   });
   return {

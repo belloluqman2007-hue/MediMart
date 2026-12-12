@@ -23,6 +23,7 @@ import type {
   SaleVoidInput,
 } from '@medimart/shared';
 import { requireSupervisorGrant, type AuthContext, type AuthService } from '../auth';
+import { readScope, resolveWriteBranch, type BranchScope } from '../branch-access';
 import { ApiError } from '../../errors';
 import { audit } from '../audit';
 import {
@@ -70,6 +71,8 @@ export type SaleHeaderRow = {
   voided_by: string | null;
   voided_by_name: string | null;
   void_reason: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -83,11 +86,13 @@ export const saleHeaderSelect = `
     COALESCE((SELECT SUM(sr.total_reversed_kobo) FROM sale_reversals sr WHERE sr.sale_id = s.id AND sr.reversal_type = 'refund'), 0) AS refunded_total_kobo,
     su.full_name AS sold_by_name,
     du.full_name AS discount_authorized_by_name,
-    vu.full_name AS voided_by_name
+    vu.full_name AS voided_by_name,
+    br.name AS branch_name
   FROM sales s
   LEFT JOIN users su ON su.id = s.sold_by
   LEFT JOIN users du ON du.id = s.discount_authorized_by
-  LEFT JOIN users vu ON vu.id = s.voided_by`;
+  LEFT JOIN users vu ON vu.id = s.voided_by
+  LEFT JOIN branches br ON br.id = s.branch_id`;
 
 export function mapSaleSummary(row: SaleHeaderRow): SaleSummary {
   return {
@@ -120,9 +125,18 @@ export function mapSaleSummary(row: SaleHeaderRow): SaleSummary {
     voidedAt: row.voided_at,
     voidedByName: row.voided_by_name,
     voidReason: row.void_reason,
+    branchId: row.branch_id,
+    branchName: row.branch_name,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/** A confined account may only see sales recorded at its own branches; everything else 404s. */
+function assertSaleInScope(row: { branch_id: string | null }, scope: BranchScope | undefined) {
+  if (!scope) return;
+  if (row.branch_id && !scope.includes(row.branch_id))
+    throw new ApiError(404, 'SALE_NOT_FOUND', 'This sale record does not exist.');
 }
 
 type SaleItemRow = {
@@ -190,9 +204,14 @@ type SaleReversalRow = {
   created_at: string;
 };
 
-export async function getSaleDetail(db: SqlExecutor, id: string): Promise<SaleDetail> {
+export async function getSaleDetail(
+  db: SqlExecutor,
+  id: string,
+  scope?: BranchScope,
+): Promise<SaleDetail> {
   const header = (await db.all<SaleHeaderRow>(`${saleHeaderSelect} WHERE s.id = ?`, [id]))[0];
   if (!header) throw new ApiError(404, 'SALE_NOT_FOUND', 'This sale record does not exist.');
+  assertSaleInScope(header, scope);
 
   const itemRows = await db.all<SaleItemRow>(
     'SELECT * FROM sale_items WHERE sale_id = ? ORDER BY rowid ASC',
@@ -346,6 +365,7 @@ export async function getSaleDetail(db: SqlExecutor, id: string): Promise<SaleDe
 export async function getSaleByReceiptNumber(
   db: SqlExecutor,
   receiptNumber: string,
+  scope?: BranchScope,
 ): Promise<SaleDetail> {
   const row = (
     await db.all<{ id: string }>('SELECT id FROM sales WHERE receipt_number = ? COLLATE NOCASE', [
@@ -353,7 +373,7 @@ export async function getSaleByReceiptNumber(
     ])
   )[0];
   if (!row) throw new ApiError(404, 'SALE_NOT_FOUND', 'No sale matches that receipt number.');
-  return getSaleDetail(db, row.id);
+  return getSaleDetail(db, row.id, scope);
 }
 
 export async function listSales(
@@ -369,11 +389,19 @@ export async function listSales(
     to?: string;
     page: number;
     pageSize: number;
+    /** Branches the caller may see; null/undefined means unrestricted. */
+    scope?: BranchScope;
   },
 ): Promise<Paginated<SaleSummary>> {
   const where: string[] = [];
   const values: Array<string | number> = [];
 
+  if (query.scope) {
+    where.push(
+      `s.branch_id IN (${query.scope.map(() => '?').join(',')})`,
+    );
+    values.push(...query.scope);
+  }
   if (query.customerId) {
     where.push('s.customer_id = ?');
     values.push(query.customerId);
@@ -520,6 +548,9 @@ export async function createSale(
   return db.transaction(async (tx) => {
     await assertPermission(tx, auth, 'sales.create');
     if (input.prescription) await assertPermission(tx, auth, 'prescriptions.dispense');
+    // Every sale is recorded at exactly one branch: the caller's selection, their only
+    // assignment, or the default branch (Phase 3).
+    const branchId = await resolveWriteBranch(tx, auth);
 
     const existing = (
       await tx.all<{ id: string; operation_fingerprint: string | null }>(
@@ -668,11 +699,15 @@ export async function createSale(
       }
       const lineTotalKobo = lineSubtotalKobo - item.lineDiscountKobo;
 
-      // Load current stock balance and batch rows to enforce FEFO and exclude expired batches
+      /*
+       * Load the selling branch's own stock balance and the (business-wide) batch rows to
+       * enforce FEFO and exclude expired batches. Using the branch row means a cashier at a
+       * branch that holds nothing is refused even when another branch has plenty.
+       */
       const balanceRow = (
         await tx.all<{ quantity: number }>(
-          'SELECT quantity FROM stock_balances WHERE product_id = ?',
-          [product.id],
+          'SELECT quantity FROM branch_stock_balances WHERE branch_id = ? AND product_id = ?',
+          [branchId, product.id],
         )
       )[0];
       const currentStock = Number(balanceRow?.quantity ?? 0);
@@ -703,7 +738,9 @@ export async function createSale(
       );
       const unbatchedAvailable =
         product.is_expiry_tracked === 1 ? 0 : Math.max(0, currentStock - totalBatched);
-      const sellableAvailable = validBatched + unbatchedAvailable;
+      // Batches are business-wide, the balance is per branch: never offer more than this
+      // branch actually holds.
+      const sellableAvailable = Math.min(validBatched + unbatchedAvailable, currentStock);
 
       if (sellableAvailable < resolved.baseQuantity) {
         if (sellableAvailable + expiredBatched >= resolved.baseQuantity) {
@@ -743,6 +780,7 @@ export async function createSale(
             operationId: null,
             operationFingerprint: '',
             baseQuantity: take,
+            branchId,
           },
         );
         allocations.push({
@@ -774,6 +812,7 @@ export async function createSale(
             operationId: null,
             operationFingerprint: '',
             baseQuantity: remainingToAllocate,
+            branchId,
           },
         );
         allocations.push({
@@ -907,8 +946,8 @@ export async function createSale(
         subtotal_kobo, line_discount_total_kobo, cart_discount_kobo, discount_total_kobo,
         discount_reason, discount_authorized_by,
         total_kobo, cogs_kobo, tendered_kobo, change_due_kobo, amount_paid_kobo, initial_outstanding_kobo,
-        status, payment_status, notes, sold_by, device_id, created_at, updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        status, payment_status, notes, sold_by, device_id, created_at, updated_at, branch_id
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         input.pricing ?? 'retail',
         saleId,
@@ -937,6 +976,7 @@ export async function createSale(
         auth.deviceId,
         now,
         now,
+        branchId,
       ],
     );
 
@@ -1188,6 +1228,7 @@ export async function voidSale(
 
     const sale = (await tx.all<SaleHeaderRow>(`${saleHeaderSelect} WHERE s.id = ?`, [saleId]))[0];
     if (!sale) throw new ApiError(404, 'SALE_NOT_FOUND', 'This sale record does not exist.');
+    assertSaleInScope(sale, readScope(auth));
     if (sale.status === 'voided') {
       throw new ApiError(409, 'SALE_ALREADY_VOIDED', 'This sale has already been voided.');
     }
@@ -1232,6 +1273,8 @@ export async function voidSale(
           operationId: null,
           operationFingerprint: '',
           baseQuantity: remainingQty,
+          // Stock returns to the branch the sale came from, wherever the operator sits.
+          branchId: sale.branch_id,
         },
       );
       await tx.run('UPDATE sale_item_allocations SET quantity_reversed = ? WHERE id = ?', [
@@ -1484,6 +1527,7 @@ export async function refundSale(
 
     const sale = (await tx.all<SaleHeaderRow>(`${saleHeaderSelect} WHERE s.id = ?`, [saleId]))[0];
     if (!sale) throw new ApiError(404, 'SALE_NOT_FOUND', 'This sale record does not exist.');
+    assertSaleInScope(sale, readScope(auth));
     if (sale.status === 'voided') {
       throw new ApiError(409, 'SALE_VOIDED', 'A voided sale cannot be refunded.');
     }
@@ -1578,6 +1622,8 @@ export async function refundSale(
               operationId: null,
               operationFingerprint: '',
               baseQuantity: take,
+              // Stock returns to the branch the sale came from, wherever the operator sits.
+              branchId: sale.branch_id,
             },
           );
           await tx.run('UPDATE sale_item_allocations SET quantity_reversed = ? WHERE id = ?', [

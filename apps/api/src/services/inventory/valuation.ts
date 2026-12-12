@@ -40,12 +40,27 @@ export function stockCostValueSql(p = 'p', quantitySql = 'COALESCE(b.quantity, 0
 /**
  * The valuation row set: live, non-deleted products that actually hold stock. Rows outside this
  * set contribute zero and are excluded so every consumer sums the same products.
+ *
+ * With a branch `scope` the quantity comes from the caller's branch balances, and the value is
+ * the quantity at catalogue cost: batch acquisition costs are recorded business-wide, so they
+ * cannot honestly be split per branch. Unscoped callers keep the exact Phase 7 batch-cost
+ * treatment.
  */
 const valuationFromSql = `
   FROM products p
   JOIN units u ON u.id = p.base_unit_id
   LEFT JOIN stock_balances b ON b.product_id = p.id
   WHERE p.deleted_at IS NULL AND COALESCE(b.quantity, 0) > 0`;
+
+const scopedValuationFromSql = (scope: readonly string[]) => `
+  FROM products p
+  JOIN units u ON u.id = p.base_unit_id
+  LEFT JOIN branch_stock_balances b ON b.product_id = p.id AND b.branch_id IN (${scope
+    .map(() => '?')
+    .join(',')})
+  WHERE p.deleted_at IS NULL AND COALESCE(b.quantity, 0) > 0`;
+
+const scopedStockValueSql = 'COALESCE(b.quantity, 0) * p.purchase_cost_kobo';
 
 export type StockValuationTotals = {
   totalCostKobo: number;
@@ -54,7 +69,10 @@ export type StockValuationTotals = {
 };
 
 /** Totals over the canonical valuation row set. Used by the inventory dashboard. */
-export async function stockValuationTotals(db: SqlExecutor): Promise<StockValuationTotals> {
+export async function stockValuationTotals(
+  db: SqlExecutor,
+  scope?: readonly string[] | null,
+): Promise<StockValuationTotals> {
   const row = (
     await db.all<{
       cost_value: number;
@@ -67,11 +85,12 @@ export async function stockValuationTotals(db: SqlExecutor): Promise<StockValuat
         COALESCE(SUM(stock_quantity), 0) AS units
       FROM (
         SELECT
-          ${stockCostValueSql('p')} AS cost_value_kobo,
+          ${scope ? scopedStockValueSql : stockCostValueSql('p')} AS cost_value_kobo,
           COALESCE(b.quantity, 0) * p.selling_price_kobo AS retail_value_kobo,
           COALESCE(b.quantity, 0) AS stock_quantity
-        ${valuationFromSql}
+        ${scope ? scopedValuationFromSql(scope) : valuationFromSql}
       )`,
+      scope ? [...scope] : [],
     )
   )[0]!;
   return {
@@ -85,7 +104,10 @@ export async function stockValuationTotals(db: SqlExecutor): Promise<StockValuat
  * Per-product valuation rows plus totals. Used by the financial reports (and their
  * `inventory_valuation` CSV export), and available to any surface that needs the breakdown.
  */
-export async function inventoryValuation(db: SqlExecutor): Promise<InventoryValuation> {
+export async function inventoryValuation(
+  db: SqlExecutor,
+  scope?: readonly string[] | null,
+): Promise<InventoryValuation> {
   const rows = await db.all<{
     product_id: string;
     product_name: string;
@@ -105,10 +127,11 @@ export async function inventoryValuation(db: SqlExecutor): Promise<InventoryValu
       COALESCE(b.quantity, 0) AS stock_quantity,
       p.is_expiry_tracked,
       ${batchRemainingSql('p')} AS batch_remaining,
-      ${stockCostValueSql('p')} AS cost_value_kobo,
+      ${scope ? scopedStockValueSql : stockCostValueSql('p')} AS cost_value_kobo,
       COALESCE(b.quantity, 0) * p.selling_price_kobo AS retail_value_kobo
-    ${valuationFromSql}
+    ${scope ? scopedValuationFromSql(scope) : valuationFromSql}
     ORDER BY p.name ASC`,
+    scope ? [...scope] : [],
   );
   let totalCost = 0;
   let totalRetail = 0;

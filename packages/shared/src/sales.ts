@@ -455,6 +455,9 @@ export type SaleSummary = {
   voidedAt: string | null;
   voidedByName: string | null;
   voidReason: string | null;
+  /** Branch the sale was recorded at; every Phase 3 sale stamps one. */
+  branchId: string | null;
+  branchName: string | null;
   createdAt: string;
   updatedAt: string;
 };

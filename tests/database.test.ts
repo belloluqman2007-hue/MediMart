@@ -55,7 +55,12 @@ describe('SQLite schema and migrations', () => {
       'application_settings',
       'audit_logs',
       'backup_records',
+      // Phase 3 additions: backup runs, branches and per-branch stock bookkeeping.
+      'backup_runs',
       'backup_settings',
+      'branch_assignments',
+      'branch_stock_balances',
+      'branches',
       'categories',
       // Phase 8 additions: append-only clinical corrections and bulk-import bookkeeping.
       'clinical_addenda',
@@ -99,6 +104,8 @@ describe('SQLite schema and migrations', () => {
       'stock_adjustments',
       'stock_balances',
       'stock_movements',
+      'stock_transfer_items',
+      'stock_transfers',
       'supplier_payment_allocations',
       'supplier_payments',
       'suppliers',
@@ -409,7 +416,7 @@ describe('durable outbox and synchronization primitives (no sync engine)', () =>
       "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
     );
     // All internal tables, including the business operations ledgers.
-    expect(internalTables).toHaveLength(58);
+    expect(internalTables).toHaveLength(64);
     for (const { name: entityType } of internalTables) {
       expect(operationSchema.safeParse(op({ entityType })).success, entityType).toBe(false);
     }

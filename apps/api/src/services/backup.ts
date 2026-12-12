@@ -12,14 +12,14 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve, sep } from 'node:path';
-import type { Database } from '@medimart/database';
+import type { Database, SqlExecutor } from '@medimart/database';
 import { hasPermission, type BackupSummary } from '@medimart/shared';
 import { ApiError } from '../errors';
 import { audit } from './audit';
 import type { AuthContext } from './auth';
 
 /**
- * Phase 6 backup and restore.
+ * Phase 6 backup and restore, extended in Phase 3 with cloud and USB targets plus a run ledger.
  *
  * A backup is a real file. It is created with SQLite's own online backup API (`VACUUM INTO` for a
  * consistent copy through a live WAL connection), verified before it is offered, and recorded with
@@ -88,6 +88,12 @@ export const BUSINESS_TABLES = [
   'offline_records',
   'backup_records',
   'backup_settings',
+  // Phase 3: branch records and per-branch stock bookkeeping.
+  'branches',
+  'branch_assignments',
+  'branch_stock_balances',
+  'stock_transfers',
+  'stock_transfer_items',
 ] as const;
 
 export type BackupSettings = {
@@ -96,7 +102,24 @@ export type BackupSettings = {
   intervalHours: number;
   retentionCount: number;
   lastRunAt: string | null;
+  /** Phase 3 — cloud target. The URL is the exact resource a backup is uploaded to. */
+  cloudEnabled: boolean;
+  cloudUrl: string | null;
+  cloudToken: string | null;
+  cloudIntervalHours: number;
+  cloudLastRunAt: string | null;
+  /** Phase 3 — removable-drive target holding the stable USB backup set. */
+  usbDirectory: string | null;
+  usbLastRunAt: string | null;
 };
+
+/**
+ * Phase 3 stable target names. Repeating a USB or cloud backup updates this same set in place
+ * (temp file → verify → atomic replace) instead of piling up duplicate copies on the drive.
+ */
+export const USB_BACKUP_NAME = 'medimart-usb-backup.sqlite';
+export const USB_MANIFEST_NAME = 'medimart-usb-backup.json';
+export const CLOUD_BACKUP_NAME = 'medimart-backup.sqlite';
 
 /**
  * Timestamp for a backup file name, with milliseconds so two backups taken in the same second
@@ -148,6 +171,13 @@ export async function readBackupSettings(db: Database): Promise<BackupSettings> 
       interval_hours: number;
       retention_count: number;
       last_run_at: string | null;
+      cloud_enabled: number;
+      cloud_url: string | null;
+      cloud_token: string | null;
+      cloud_interval_hours: number;
+      cloud_last_run_at: string | null;
+      usb_directory: string | null;
+      usb_last_run_at: string | null;
     }>('SELECT * FROM backup_settings WHERE id = 1')
   )[0];
   return {
@@ -156,19 +186,34 @@ export async function readBackupSettings(db: Database): Promise<BackupSettings> 
     intervalHours: Number(row?.interval_hours ?? 24),
     retentionCount: Number(row?.retention_count ?? 14),
     lastRunAt: row?.last_run_at ?? null,
+    cloudEnabled: row?.cloud_enabled === 1,
+    cloudUrl: row?.cloud_url ?? null,
+    cloudToken: row?.cloud_token ?? null,
+    cloudIntervalHours: Number(row?.cloud_interval_hours ?? 24),
+    cloudLastRunAt: row?.cloud_last_run_at ?? null,
+    usbDirectory: row?.usb_directory ?? null,
+    usbLastRunAt: row?.usb_last_run_at ?? null,
   };
 }
+
+export type BackupSettingsInput = {
+  directory: string;
+  automaticEnabled: boolean;
+  intervalHours: number;
+  retentionCount: number;
+  /** Phase 3 fields are optional so older clients keep working unchanged. */
+  cloudEnabled?: boolean;
+  cloudUrl?: string;
+  cloudToken?: string;
+  cloudIntervalHours?: number;
+  usbDirectory?: string;
+};
 
 export async function saveBackupSettings(
   db: Database,
   auth: AuthContext,
   requestId: string,
-  input: {
-    directory: string;
-    automaticEnabled: boolean;
-    intervalHours: number;
-    retentionCount: number;
-  },
+  input: BackupSettingsInput,
   defaultDirectory: string,
   databasePath: string,
 ): Promise<BackupSettings> {
@@ -179,15 +224,41 @@ export async function saveBackupSettings(
   await mkdir(directory || defaultDirectory, { recursive: true, mode: 0o700 }).catch(
     () => undefined,
   );
+
+  // Phase 3 targets: absent fields keep their stored value so partial saves stay safe.
+  const current = await readBackupSettings(db);
+  const cloudEnabled = input.cloudEnabled ?? current.cloudEnabled;
+  const cloudUrl =
+    input.cloudUrl === undefined ? current.cloudUrl : input.cloudUrl.trim() || null;
+  const cloudToken =
+    input.cloudToken === undefined ? current.cloudToken : input.cloudToken.trim() || null;
+  const cloudIntervalHours = input.cloudIntervalHours ?? current.cloudIntervalHours;
+  const usbDirectory =
+    input.usbDirectory === undefined
+      ? current.usbDirectory
+      : input.usbDirectory.trim()
+        ? resolveBackupDirectory(input.usbDirectory, defaultDirectory, databasePath)
+        : null;
+  if (cloudEnabled && !cloudUrl)
+    throw new ApiError(400, 'CLOUD_URL_REQUIRED', 'Enter the cloud backup address first.');
+  if (cloudUrl && !/^https?:\/\//i.test(cloudUrl))
+    throw new ApiError(400, 'CLOUD_URL_INVALID', 'The cloud address must start with http:// or https://.');
+
   await db.transaction(async (tx) => {
     await tx.run(
       `UPDATE backup_settings SET directory=?, automatic_enabled=?, interval_hours=?,
-        retention_count=?, updated_at=? WHERE id = 1`,
+        retention_count=?, cloud_enabled=?, cloud_url=?, cloud_token=?, cloud_interval_hours=?,
+        usb_directory=?, updated_at=? WHERE id = 1`,
       [
         directory || null,
         input.automaticEnabled ? 1 : 0,
         input.intervalHours,
         input.retentionCount,
+        cloudEnabled ? 1 : 0,
+        cloudUrl,
+        cloudToken,
+        cloudIntervalHours,
+        usbDirectory,
         new Date().toISOString(),
       ],
     );
@@ -200,6 +271,11 @@ export async function saveBackupSettings(
         automaticEnabled: input.automaticEnabled,
         intervalHours: input.intervalHours,
         retentionCount: input.retentionCount,
+        cloudEnabled,
+        cloudUrl: cloudUrl ?? '',
+        usbDirectory: usbDirectory ?? '',
+        // The token itself is never written to the audit trail.
+        cloudTokenUpdated: input.cloudToken !== undefined,
       },
     });
   });
@@ -439,6 +515,22 @@ export async function listBackups(
  * while the API holds it open would corrupt the database. This returns the explicit confirmation
  * the UI shows before anything is written.
  */
+export type RestoreSource = 'local' | 'usb' | 'cloud';
+
+export type PrepareRestoreOptions = {
+  /** Which copy to restore from. Defaults to `local` (the configured backup folder). */
+  source?: RestoreSource;
+  /** Explicit folder for the `usb` source; falls back to the stored USB directory. */
+  directory?: string;
+  databasePath?: string;
+};
+
+/**
+ * Prepare a restore. The live file is replaced at the next controlled start, because swapping it
+ * while the API holds it open would corrupt the database. Every source is fully staged and
+ * integrity-checked before anything is written: a corrupt or truncated copy fails here and leaves
+ * the pending swap untouched, so the existing data stays exactly as it was.
+ */
 export async function prepareRestore(
   db: Database,
   auth: AuthContext,
@@ -446,26 +538,72 @@ export async function prepareRestore(
   fileName: string,
   requestFile: string,
   defaultDirectory: string,
-): Promise<{ fileName: string; verified: boolean; copiedTo: string }> {
+  options: PrepareRestoreOptions = {},
+): Promise<{ fileName: string; verified: boolean; copiedTo: string; source: RestoreSource }> {
   requirePermission(auth, 'settings.manage');
-  if (!BACKUP_FILE_PATTERN.test(fileName))
-    throw new ApiError(400, 'BACKUP_NAME_INVALID', 'Choose a MediMart backup file.');
+  const sourceKind: RestoreSource = options.source ?? 'local';
   const settings = await readBackupSettings(db);
-  const directory = settings.directory || defaultDirectory;
-  const source = join(directory, fileName);
-  const verification = await verifyBackupFile(source);
-  if (!verification.integrityOk)
-    throw new ApiError(
-      409,
-      'BACKUP_CORRUPT',
-      'This backup failed its integrity check and will not be restored.',
-    );
+
+  let resolvedName = fileName;
+  let verification: Awaited<ReturnType<typeof verifyBackupFile>>;
   const pending = requestFile.replace(/\.restore-request$/, '') + '.restore-pending';
   await mkdir(resolve(requestFile, '..'), { recursive: true }).catch(() => undefined);
-  await copyFile(source, pending);
-  await writeFile(requestFile, JSON.stringify({ fileName, preparedAt: new Date().toISOString() }), {
-    mode: 0o600,
-  });
+
+  if (sourceKind === 'cloud') {
+    if (!settings.cloudEnabled || !settings.cloudUrl)
+      throw new ApiError(409, 'CLOUD_NOT_CONFIGURED', 'Cloud backup is not configured yet.');
+    resolvedName = CLOUD_BACKUP_NAME;
+    const content = await downloadCloudBackup(settings);
+    // Stage first, verify the staged bytes, and only then expose them to the startup swap.
+    await writeFile(pending, content, { mode: 0o600 });
+    verification = await verifyBackupFile(pending);
+    if (!verification.integrityOk) {
+      await rm(pending, { force: true }).catch(() => undefined);
+      throw new ApiError(
+        409,
+        'BACKUP_CORRUPT',
+        'The downloaded cloud backup failed its integrity check and will not be restored.',
+      );
+    }
+  } else {
+    if (sourceKind === 'usb') {
+      if (fileName !== USB_BACKUP_NAME)
+        throw new ApiError(
+          400,
+          'BACKUP_NAME_INVALID',
+          `The USB backup set is ${USB_BACKUP_NAME}.`,
+        );
+    } else if (!BACKUP_FILE_PATTERN.test(fileName)) {
+      throw new ApiError(400, 'BACKUP_NAME_INVALID', 'Choose a MediMart backup file.');
+    }
+    const directory =
+      sourceKind === 'usb'
+        ? resolveBackupDirectory(
+            options.directory ?? settings.usbDirectory ?? '',
+            defaultDirectory,
+            options.databasePath ?? defaultDirectory,
+          )
+        : settings.directory || defaultDirectory;
+    const sourcePath = join(directory, fileName);
+    verification = await verifyBackupFile(sourcePath);
+    if (!verification.integrityOk)
+      throw new ApiError(
+        409,
+        'BACKUP_CORRUPT',
+        'This backup failed its integrity check and will not be restored.',
+      );
+    await copyFile(sourcePath, pending);
+  }
+
+  await writeFile(
+    requestFile,
+    JSON.stringify({
+      fileName: resolvedName,
+      source: sourceKind,
+      preparedAt: new Date().toISOString(),
+    }),
+    { mode: 0o600 },
+  );
   await db.transaction(async (tx) => {
     await audit(tx, {
       action: 'backup.restore_prepared',
@@ -473,11 +611,16 @@ export async function prepareRestore(
       deviceId: auth.deviceId,
       requestId,
       entityType: 'backup',
-      entityId: fileName,
-      metadata: { verified: verification.integrityOk },
+      entityId: resolvedName,
+      metadata: { verified: verification.integrityOk, source: sourceKind },
     });
   });
-  return { fileName, verified: verification.integrityOk, copiedTo: pending };
+  return {
+    fileName: resolvedName,
+    verified: verification.integrityOk,
+    copiedTo: pending,
+    source: sourceKind,
+  };
 }
 
 /** Manual backups are user-facing; automatic ones are also run from the desktop shell. */
@@ -501,6 +644,457 @@ export async function swapDatabaseFile(livePath: string, preparedPath: string) {
   await rm(`${livePath}-wal`, { force: true });
   await rm(`${livePath}-shm`, { force: true });
   return safetyCopy;
+}
+
+// --- Phase 3: run ledger, USB set and cloud target ------------------------------------------
+
+export type BackupRun = {
+  id: string;
+  target: 'local' | 'cloud' | 'usb';
+  kind: 'manual' | 'automatic';
+  status: 'completed' | 'failed';
+  fileName: string | null;
+  sizeBytes: number | null;
+  checksum: string | null;
+  verified: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+  note: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+};
+
+type BackupRunInput = {
+  target: BackupRun['target'];
+  kind: BackupRun['kind'];
+  status: BackupRun['status'];
+  startedAt: string;
+  fileName?: string | null;
+  sizeBytes?: number | null;
+  checksum?: string | null;
+  verified?: boolean;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  note?: string | null;
+  createdBy: string | null;
+};
+
+/**
+ * Every backup attempt — manual or scheduled, local, USB or cloud — lands in `backup_runs` with
+ * its status, timing and error, so the UI can show exactly what happened and when.
+ */
+async function recordBackupRun(tx: SqlExecutor, run: BackupRunInput) {
+  await tx.run(
+    `INSERT INTO backup_runs (
+      id, target, kind, status, file_name, size_bytes, checksum, verified,
+      error_code, error_message, note, created_by, started_at, finished_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [
+      crypto.randomUUID(),
+      run.target,
+      run.kind,
+      run.status,
+      run.fileName ?? null,
+      run.sizeBytes ?? null,
+      run.checksum ?? null,
+      run.verified ? 1 : 0,
+      run.errorCode ?? null,
+      run.errorMessage ? run.errorMessage.slice(0, 500) : null,
+      run.note ?? null,
+      run.createdBy,
+      run.startedAt,
+      new Date().toISOString(),
+    ],
+  );
+}
+
+/** Recent backup runs for the status table, newest first. */
+export async function listBackupRuns(db: Database, auth: AuthContext): Promise<BackupRun[]> {
+  requirePermission(auth, 'settings.view');
+  const rows = await db.all<{
+    id: string;
+    target: BackupRun['target'];
+    kind: BackupRun['kind'];
+    status: BackupRun['status'];
+    file_name: string | null;
+    size_bytes: number | null;
+    checksum: string | null;
+    verified: number;
+    error_code: string | null;
+    error_message: string | null;
+    note: string | null;
+    started_at: string;
+    finished_at: string | null;
+  }>('SELECT * FROM backup_runs ORDER BY started_at DESC, id DESC LIMIT 60');
+  return rows.map((row) => ({
+    id: row.id,
+    target: row.target,
+    kind: row.kind,
+    status: row.status,
+    fileName: row.file_name,
+    sizeBytes: row.size_bytes === null ? null : Number(row.size_bytes),
+    checksum: row.checksum,
+    verified: row.verified === 1,
+    errorCode: row.error_code,
+    errorMessage: row.error_message,
+    note: row.note,
+    startedAt: row.started_at,
+    finishedAt: row.finished_at,
+  }));
+}
+
+async function stageSnapshot(db: Database, directory: string, tag: string): Promise<string> {
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const target = join(directory, `.medimart-${tag}-${stamp()}.sqlite.tmp`);
+  // VACUUM INTO requires a path that does not exist yet.
+  await db.run('VACUUM INTO ?', [target]);
+  return target;
+}
+
+/**
+ * Write the stable USB backup set. The snapshot is staged as a temp file, verified, and only
+ * then atomically renamed over `medimart-usb-backup.sqlite` — repeating the backup updates the
+ * same set in place instead of filling the drive with duplicates, and a failed run can never
+ * destroy the previous good copy.
+ */
+export async function createUsbBackup(options: {
+  db: Database;
+  auth: AuthContext;
+  requestId: string;
+  directory?: string;
+  kind?: BackupRun['kind'];
+  backupDirectory: string;
+  databasePath: string;
+}): Promise<BackupSummary & { directory: string; manifestFile: string }> {
+  const { db, auth, requestId, kind = 'manual' } = options;
+  requirePermission(auth, 'settings.manage');
+  if (options.databasePath === ':memory:')
+    throw new ApiError(
+      400,
+      'BACKUP_UNAVAILABLE',
+      'This server uses an in-memory database, so there is nothing durable to back up.',
+    );
+  const settings = await readBackupSettings(db);
+  const requested = options.directory ?? settings.usbDirectory ?? '';
+  if (!requested.trim())
+    throw new ApiError(
+      400,
+      'USB_DIRECTORY_REQUIRED',
+      'Choose the USB drive folder before starting a USB backup.',
+    );
+  const directory = resolveBackupDirectory(
+    requested,
+    options.backupDirectory,
+    options.databasePath,
+  );
+
+  const startedAt = new Date().toISOString();
+  let staged: string | null = null;
+  try {
+    staged = await stageSnapshot(db, directory, 'usb');
+    const content = await readFile(staged);
+    const checksum = checksumFile(content);
+    const verification = await verifyBackupFile(staged);
+    if (!verification.integrityOk)
+      throw new ApiError(
+        409,
+        'BACKUP_CORRUPT',
+        'The USB snapshot failed its integrity check, so the previous USB copy was left in place.',
+      );
+    const info = await stat(staged);
+    const counts = await countTables(db);
+    const version = await migrationVersion(db);
+
+    // Atomic replace of the stable set (same filesystem), plus a small checksum manifest.
+    const target = join(directory, USB_BACKUP_NAME);
+    await rename(staged, target);
+    staged = null;
+    const manifest = {
+      fileName: USB_BACKUP_NAME,
+      checksum,
+      sizeBytes: info.size,
+      migrationVersion: version,
+      tableCounts: counts,
+      createdAt: new Date().toISOString(),
+    };
+    await writeFile(join(directory, USB_MANIFEST_NAME), `${JSON.stringify(manifest, null, 2)}\n`, {
+      mode: 0o600,
+    });
+
+    await db.transaction(async (tx) => {
+      await tx.run('UPDATE backup_settings SET usb_last_run_at=? WHERE id = 1', [
+        new Date().toISOString(),
+      ]);
+      await recordBackupRun(tx, {
+        target: 'usb',
+        kind,
+        status: 'completed',
+        startedAt,
+        fileName: USB_BACKUP_NAME,
+        sizeBytes: info.size,
+        checksum,
+        verified: true,
+        note: directory,
+        createdBy: auth.user.id,
+      });
+      await audit(tx, {
+        action: 'backup.usb_created',
+        actorId: auth.user.id,
+        deviceId: auth.deviceId,
+        requestId,
+        entityType: 'backup',
+        entityId: USB_BACKUP_NAME,
+        metadata: { directory, sizeBytes: info.size, verified: true },
+      });
+    });
+    return {
+      id: USB_BACKUP_NAME,
+      createdAt: new Date().toISOString(),
+      kind: kind === 'automatic' ? 'automatic' : 'manual',
+      fileName: USB_BACKUP_NAME,
+      sizeBytes: info.size,
+      checksum,
+      tableCounts: counts,
+      countsTotal: Object.values(counts).reduce((sum, value) => sum + Math.max(0, value), 0),
+      verified: true,
+      note: directory,
+      directory,
+      manifestFile: USB_MANIFEST_NAME,
+    };
+  } catch (error) {
+    if (staged) await rm(staged, { force: true }).catch(() => undefined);
+    const message = error instanceof Error ? error.message : 'USB backup failed.';
+    await db
+      .transaction(async (tx) => {
+        await recordBackupRun(tx, {
+          target: 'usb',
+          kind,
+          status: 'failed',
+          startedAt,
+          fileName: USB_BACKUP_NAME,
+          errorCode: error instanceof ApiError ? error.code : 'USB_BACKUP_FAILED',
+          errorMessage: message,
+          createdBy: auth.user.id,
+        });
+      })
+      .catch(() => undefined);
+    throw error;
+  }
+}
+
+async function downloadCloudBackup(settings: BackupSettings): Promise<Buffer> {
+  const url = settings.cloudUrl;
+  if (!url) throw new ApiError(409, 'CLOUD_NOT_CONFIGURED', 'Cloud backup is not configured yet.');
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        ...(settings.cloudToken ? { Authorization: `Bearer ${settings.cloudToken}` } : {}),
+        Accept: 'application/octet-stream',
+      },
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (error) {
+    throw new ApiError(
+      502,
+      'CLOUD_UNREACHABLE',
+      `Could not reach the cloud backup address: ${error instanceof Error ? error.message : 'network error'}`,
+    );
+  }
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => '')).slice(0, 300);
+    throw new ApiError(
+      502,
+      'CLOUD_DOWNLOAD_FAILED',
+      `The cloud backup address answered ${response.status}. ${detail}`,
+    );
+  }
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length === 0)
+    throw new ApiError(502, 'CLOUD_DOWNLOAD_FAILED', 'The cloud backup file is empty.');
+  return bytes;
+}
+
+/**
+ * Upload the snapshot to the configured cloud address. The upload carries a SHA-256 header so the
+ * receiving side can verify what arrived, and the run is recorded whether it succeeded or not.
+ */
+export async function createCloudBackup(options: {
+  db: Database;
+  auth: AuthContext;
+  requestId: string;
+  kind?: BackupRun['kind'];
+  note?: string | null;
+  backupDirectory: string;
+  databasePath: string;
+}): Promise<BackupSummary & { cloudUrl: string }> {
+  const { db, auth, requestId, kind = 'manual' } = options;
+  requirePermission(auth, 'settings.manage');
+  if (options.databasePath === ':memory:')
+    throw new ApiError(
+      400,
+      'BACKUP_UNAVAILABLE',
+      'This server uses an in-memory database, so there is nothing durable to back up.',
+    );
+  const settings = await readBackupSettings(db);
+  if (!settings.cloudEnabled || !settings.cloudUrl)
+    throw new ApiError(409, 'CLOUD_NOT_CONFIGURED', 'Cloud backup is not configured yet.');
+
+  const startedAt = new Date().toISOString();
+  let staged: string | null = null;
+  try {
+    // Snapshot into the local backup folder first so it can be verified before it leaves.
+    staged = await stageSnapshot(db, resolve(options.backupDirectory), 'cloud');
+    const content = await readFile(staged);
+    const checksum = checksumFile(content);
+    const verification = await verifyBackupFile(staged);
+    if (!verification.integrityOk)
+      throw new ApiError(
+        409,
+        'BACKUP_CORRUPT',
+        'The cloud snapshot failed its integrity check and was not uploaded.',
+      );
+    const info = await stat(staged);
+    const counts = await countTables(db);
+    const version = await migrationVersion(db);
+
+    let response: Response;
+    try {
+      response = await fetch(settings.cloudUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-MediMart-Backup-Name': CLOUD_BACKUP_NAME,
+          'X-MediMart-Backup-Checksum': `sha256=${checksum}`,
+          'X-MediMart-Backup-Migration-Version': String(version),
+          ...(settings.cloudToken ? { Authorization: `Bearer ${settings.cloudToken}` } : {}),
+        },
+        body: new Uint8Array(content),
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch (error) {
+      throw new ApiError(
+        502,
+        'CLOUD_UNREACHABLE',
+        `Could not reach the cloud backup address: ${error instanceof Error ? error.message : 'network error'}`,
+      );
+    }
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => '')).slice(0, 300);
+      throw new ApiError(
+        502,
+        'CLOUD_UPLOAD_FAILED',
+        `The cloud backup address answered ${response.status}. ${detail}`,
+      );
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.run('UPDATE backup_settings SET cloud_last_run_at=? WHERE id = 1', [
+        new Date().toISOString(),
+      ]);
+      await recordBackupRun(tx, {
+        target: 'cloud',
+        kind,
+        status: 'completed',
+        startedAt,
+        fileName: CLOUD_BACKUP_NAME,
+        sizeBytes: info.size,
+        checksum,
+        verified: true,
+        note: options.note ?? null,
+        createdBy: auth.user.id,
+      });
+      await audit(tx, {
+        action: 'backup.cloud_created',
+        actorId: auth.user.id,
+        deviceId: auth.deviceId,
+        requestId,
+        entityType: 'backup',
+        entityId: CLOUD_BACKUP_NAME,
+        metadata: { sizeBytes: info.size, verified: true, cloudUrl: settings.cloudUrl ?? '' },
+      });
+    });
+    return {
+      id: CLOUD_BACKUP_NAME,
+      createdAt: new Date().toISOString(),
+      kind: kind === 'automatic' ? 'automatic' : 'manual',
+      fileName: CLOUD_BACKUP_NAME,
+      sizeBytes: info.size,
+      checksum,
+      tableCounts: counts,
+      countsTotal: Object.values(counts).reduce((sum, value) => sum + Math.max(0, value), 0),
+      verified: true,
+      note: options.note ?? null,
+      cloudUrl: settings.cloudUrl,
+    };
+  } catch (error) {
+    if (staged) await rm(staged, { force: true }).catch(() => undefined);
+    const message = error instanceof Error ? error.message : 'Cloud backup failed.';
+    await db
+      .transaction(async (tx) => {
+        await recordBackupRun(tx, {
+          target: 'cloud',
+          kind,
+          status: 'failed',
+          startedAt,
+          fileName: CLOUD_BACKUP_NAME,
+          errorCode: error instanceof ApiError ? error.code : 'CLOUD_BACKUP_FAILED',
+          errorMessage: message,
+          createdBy: auth.user.id,
+        });
+      })
+      .catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Cloud scheduled backups: run when the cloud interval has elapsed and the target is enabled. */
+export async function runScheduledCloudIfDue(options: {
+  db: Database;
+  auth: AuthContext;
+  requestId: string;
+  backupDirectory: string;
+  databasePath: string;
+}): Promise<boolean> {
+  const settings = await readBackupSettings(options.db);
+  if (!settings.cloudEnabled || !settings.cloudUrl) return false;
+  const last = settings.cloudLastRunAt ? Date.parse(settings.cloudLastRunAt) : 0;
+  if (Number.isFinite(last) && Date.now() - last < settings.cloudIntervalHours * 3_600_000)
+    return false;
+  await createCloudBackup({ ...options, kind: 'automatic', note: 'Scheduled cloud backup' });
+  return true;
+}
+
+/**
+ * Identity for server-side scheduled runs. There is no interactive user, so the schedule acts as
+ * the first owner account — that keeps the audit trail pointing at a real, accountable person.
+ * Returns null when no owner exists yet (fresh install, nobody signed up).
+ */
+export async function systemAuthContext(db: Database): Promise<AuthContext | null> {
+  const owner = (
+    await db.all<{ user_id: string }>(
+      `SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+       WHERE r.code = 'owner' ORDER BY ur.created_at ASC, ur.id ASC LIMIT 1`,
+    )
+  )[0];
+  if (!owner) return null;
+  return {
+    user: {
+      id: owner.user_id,
+      fullName: 'Scheduled backup',
+      email: '',
+      roles: ['owner'],
+      permissions: ['settings.manage'],
+      branchIds: [],
+    },
+    sessionId: 'system-scheduler',
+    rawToken: '',
+    transport: 'bearer',
+    deviceId: null,
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    activeBranchId: null,
+  };
 }
 
 export { countTables, migrationVersion };

@@ -34,6 +34,7 @@ import {
 import { DeviceService } from './services/devices';
 import { csrfForToken } from './services/crypto';
 import { audit } from './services/audit';
+import { registerBranchRoutes } from './routes/branches';
 import { registerFinanceRoutes } from './routes/finance';
 import { registerInventoryRoutes } from './routes/inventory';
 import { registerSalesRoutes } from './routes/sales';
@@ -366,6 +367,7 @@ export function createApp(
   registerSalesRoutes(app, db, auth);
   registerHealthcareRoutes(app, db, auth);
   registerFinanceRoutes(app, db, auth);
+  registerBranchRoutes(app, db, auth);
   registerSyncRoutes(app, db, auth, config, {
     backupDirectory: resolve(options.paths?.backupDirectory ?? config.backupDir),
     databasePath: options.paths?.databasePath ?? config.databasePath,

@@ -15,6 +15,7 @@ import { StaffPage } from './features/administration/StaffPage';
 import { PermissionsPage } from './features/administration/PermissionsPage';
 import { AuditLogsPage } from './features/administration/AuditLogsPage';
 import { BackupSyncPage } from './features/BackupSyncPage';
+import { BranchesPage } from './features/BranchesPage';
 import { SettingsPage } from './features/SettingsPage';
 import { InventoryLayout } from './features/inventory/InventoryLayout';
 import { InventoryDashboard } from './features/inventory/InventoryDashboard';
@@ -194,6 +195,7 @@ export function App({ runtime }: { runtime: Runtime }) {
               <Route path="customers/:id" element={<CustomerDetailPage />} />
               <Route path="debts" element={<DebtsPage />} />
               <Route path="reports" element={<ReportsPage />} />
+              <Route path="branches" element={<BranchesPage />} />
               <Route path="backup-sync" element={<BackupSyncPage />} />
               <Route path="pharmacy" element={<PharmacyPage />} />
               <Route path="mini-mart" element={<MiniMartPage />} />

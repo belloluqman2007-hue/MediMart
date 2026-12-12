@@ -33,7 +33,13 @@ import { useApp } from '../lib/context';
 import { errorMessage } from '../lib/api';
 import { Badge, Button, FormError, Modal, PageHeading } from '../components/ui';
 import { formatDateTime, useAsync } from '../features/inventory/lib';
-import { ErrorBlock, Field, LoadingBlock, StatusBadge } from '../features/inventory/shared';
+import {
+  ConfirmDialog,
+  ErrorBlock,
+  Field,
+  LoadingBlock,
+  StatusBadge,
+} from '../features/inventory/shared';
 import {
   listLocalOfflineRecords,
   localOfflineSummary,
@@ -48,6 +54,28 @@ type BackupSettings = {
   intervalHours: number;
   retentionCount: number;
   lastRunAt: string | null;
+  /** Phase 3 targets. The token itself never leaves the server; `cloudTokenSet` only says one is saved. */
+  cloudEnabled: boolean;
+  cloudUrl: string | null;
+  cloudTokenSet: boolean;
+  cloudIntervalHours: number;
+  cloudLastRunAt: string | null;
+  usbDirectory: string | null;
+  usbLastRunAt: string | null;
+};
+
+type BackupRun = {
+  id: string;
+  target: 'local' | 'cloud' | 'usb';
+  kind: 'manual' | 'automatic';
+  status: 'completed' | 'failed';
+  fileName: string | null;
+  sizeBytes: number | null;
+  verified: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+  startedAt: string;
+  finishedAt: string | null;
 };
 
 type BackupList = {
@@ -100,6 +128,7 @@ export function BackupSyncPage() {
       api.request<OfflineSummary>('/api/sync/summary'),
       api.request<Paginated<RecordSummary>>('/api/sync/records?pageSize=25'),
       api.request<BackupList>('/api/backups'),
+      api.request<{ runs: BackupRun[] }>('/api/backups/runs'),
       native ? listLocalOfflineRecords(runtime, 25) : Promise.resolve([]),
       native ? localOfflineSummary(runtime) : Promise.resolve(null),
     ]);
@@ -108,8 +137,9 @@ export function BackupSyncPage() {
       summary: results[1].status === 'fulfilled' ? results[1].value : null,
       records: results[2].status === 'fulfilled' ? results[2].value.items : [],
       backups: results[3].status === 'fulfilled' ? results[3].value : null,
-      local: results[4].status === 'fulfilled' ? results[4].value : [],
-      localSummary: results[5].status === 'fulfilled' ? results[5].value : null,
+      runs: results[4].status === 'fulfilled' ? results[4].value.runs : [],
+      local: results[5].status === 'fulfilled' ? results[5].value : [],
+      localSummary: results[6].status === 'fulfilled' ? results[6].value : null,
       failure: results.find((result) => result.status === 'rejected') as
         PromiseRejectedResult | undefined,
     };
@@ -118,6 +148,7 @@ export function BackupSyncPage() {
   const summary = state.data?.summary ?? null;
   const records = state.data?.records ?? [];
   const backups = state.data?.backups ?? null;
+  const runs = state.data?.runs ?? [];
   const local = state.data?.local ?? [];
   const localSummary = state.data?.localSummary ?? null;
   const load = async () => reload();
@@ -125,6 +156,25 @@ export function BackupSyncPage() {
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<PushOutcome | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<BackupSummary | null>(null);
+  /** Phase 3: restore straight from the USB set or the configured cloud address. */
+  const [externalRestore, setExternalRestore] = useState<'usb' | 'cloud' | null>(null);
+  /*
+   * Phase 3 target forms hold only what the operator has actually edited (null = not edited
+   * yet), so the displayed value is derived from the loaded settings without an effect that
+   * writes state. The token is never round-tripped from the server.
+   */
+  const [cloudDraft, setCloudDraft] = useState<{
+    enabled: boolean | null;
+    url: string | null;
+    token: string;
+    intervalHours: number | null;
+  }>({ enabled: null, url: null, token: '', intervalHours: null });
+  const [usbDirectoryEdit, setUsbDirectoryEdit] = useState<string | null>(null);
+  const cloudEnabled = cloudDraft.enabled ?? backups?.settings.cloudEnabled ?? false;
+  const cloudUrl = cloudDraft.url ?? backups?.settings.cloudUrl ?? '';
+  const cloudIntervalHours =
+    cloudDraft.intervalHours ?? backups?.settings.cloudIntervalHours ?? 24;
+  const usbDirectory = usbDirectoryEdit ?? backups?.settings.usbDirectory ?? '';
   const [verifyResult, setVerifyResult] = useState<{
     fileName: string;
     ok: boolean;
@@ -211,6 +261,96 @@ export function BackupSyncPage() {
         'info',
       );
       setRestoreTarget(null);
+      await load();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /**
+   * Phase 3: save the cloud and USB targets. The stored token is never echoed back to the
+   * browser, so it is only sent when the operator types a new one.
+   */
+  async function saveTargets() {
+    if (!backups) return;
+    setBusy('targets');
+    setError(null);
+    try {
+      await api.request('/api/backups/settings', 'PUT', {
+        directory: backups.settings.directory,
+        automaticEnabled: backups.settings.automaticEnabled,
+        intervalHours: backups.settings.intervalHours,
+        retentionCount: backups.settings.retentionCount,
+        cloudEnabled,
+        cloudUrl: cloudUrl.trim(),
+        ...(cloudDraft.token.trim() ? { cloudToken: cloudDraft.token.trim() } : {}),
+        cloudIntervalHours,
+        usbDirectory: usbDirectory.trim(),
+      });
+      notify('Backup targets saved.', 'success');
+      setCloudDraft((current) => ({ ...current, token: '' }));
+      await load();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runCloudBackup() {
+    setBusy('cloud');
+    setError(null);
+    try {
+      const created = await api.request<BackupSummary>('/api/backups/cloud', 'POST', {});
+      notify(`Cloud backup uploaded and verified (${bytes(created.sizeBytes)}).`, 'success');
+      await load();
+    } catch (caught) {
+      setError(errorMessage(caught));
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runUsbBackup() {
+    setBusy('usb');
+    setError(null);
+    try {
+      const created = await api.request<BackupSummary & { directory: string }>(
+        '/api/backups/usb',
+        'POST',
+        usbDirectory.trim() ? { directory: usbDirectory.trim() } : {},
+      );
+      notify(
+        `USB backup set updated in place at ${created.directory} (${bytes(created.sizeBytes)}).`,
+        'success',
+      );
+      await load();
+    } catch (caught) {
+      setError(errorMessage(caught));
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function confirmExternalRestore() {
+    if (!externalRestore) return;
+    setBusy('restore');
+    setError(null);
+    try {
+      await api.request('/api/backups/restore', 'POST',
+        externalRestore === 'usb'
+          ? { source: 'usb', fileName: 'medimart-usb-backup.sqlite' }
+          : { source: 'cloud' },
+      );
+      notify(
+        'Restore prepared from the external copy. Close MediMart and start it again to complete the restore; a safety copy of the current database is kept.',
+        'info',
+      );
+      setExternalRestore(null);
       await load();
     } catch (caught) {
       setError(errorMessage(caught));
@@ -484,6 +624,169 @@ export function BackupSyncPage() {
         </section>
       </div>
 
+      {/* Phase 3: cloud and USB backup targets */}
+      <section className="card backup-sync-card mm-card-coral">
+        <header className="backup-card-head">
+          <span className="health-section-icon tone-coral">
+            <UploadCloud size={20} />
+          </span>
+          <div className="backup-head-copy">
+            <div className="backup-title-row">
+              <h2>Cloud &amp; USB backups</h2>
+              <span
+                className={`mm-pill-badge ${backups?.settings.cloudEnabled ? 'mm-pill-emerald' : 'mm-pill-amber'}`}
+              >
+                {backups?.settings.cloudEnabled ? 'Cloud Enabled' : 'Cloud Off'}
+              </span>
+            </div>
+            <p>
+              The same verified snapshot, sent to your cloud address or written to a removable
+              drive. Repeating a USB backup updates the one set in place instead of filling the
+              drive with copies.
+            </p>
+          </div>
+        </header>
+
+        {error && <FormError message={error} />}
+
+        <div className="backup-sync-grid" style={{ marginTop: 12 }}>
+          <div>
+            <h3 className="small eyebrow">Cloud target</h3>
+            <Field label="Backup address" hint="The exact HTTPS address that receives the backup file.">
+              <input
+                className="input"
+                value={cloudUrl}
+                placeholder="https://backup.example.com/medimart.sqlite"
+                onChange={(event) =>
+                  setCloudDraft((current) => ({ ...current, url: event.target.value }))
+                }
+              />
+            </Field>
+            <Field
+              label="Access token"
+              hint={
+                backups?.settings.cloudTokenSet
+                  ? 'A token is saved. Leave blank to keep it.'
+                  : 'Sent as a bearer token with each upload.'
+              }
+            >
+              <input
+                className="input"
+                type="password"
+                autoComplete="off"
+                value={cloudDraft.token}
+                placeholder={backups?.settings.cloudTokenSet ? '••••••••' : 'No token saved'}
+                onChange={(event) =>
+                  setCloudDraft((current) => ({ ...current, token: event.target.value }))
+                }
+              />
+            </Field>
+            <Field label="Automatic upload every (hours)">
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={168}
+                value={cloudIntervalHours}
+                onChange={(event) =>
+                  setCloudDraft((current) => ({
+                    ...current,
+                    intervalHours: Math.min(168, Math.max(1, Number(event.target.value) || 24)),
+                  }))
+                }
+              />
+            </Field>
+            <label className="field-label" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="checkbox"
+                checked={cloudEnabled}
+                onChange={(event) =>
+                  setCloudDraft((current) => ({ ...current, enabled: event.target.checked }))
+                }
+              />
+              Enable automatic cloud backups
+            </label>
+            <p className="small muted">
+              Last cloud run:{' '}
+              {backups?.settings.cloudLastRunAt ? formatDateTime(backups.settings.cloudLastRunAt) : 'never'}
+            </p>
+            {canManage && (
+              <div className="table-actions" style={{ marginTop: 8 }}>
+                <Button
+                  variant="secondary"
+                  disabled={busy !== null}
+                  onClick={() => void runCloudBackup()}
+                >
+                  <UploadCloud size={14} /> Back up to cloud now
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={busy !== null || !backups?.settings.cloudEnabled}
+                  onClick={() => setExternalRestore('cloud')}
+                >
+                  <RotateCcw size={14} /> Restore from cloud
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h3 className="small eyebrow">USB / flash drive</h3>
+            <Field label="Drive folder" hint="The folder on the plugged-in drive that holds the backup set.">
+              <input
+                className="input"
+                value={usbDirectory}
+                placeholder="/media/usb/medimart-backups"
+                onChange={(event) => setUsbDirectoryEdit(event.target.value)}
+              />
+            </Field>
+            <dl className="backup-stat-list">
+              <div className="backup-stat-tile tone-teal">
+                <dt>Backup set</dt>
+                <dd>
+                  <code className="backup-path">medimart-usb-backup.sqlite</code>
+                </dd>
+              </div>
+              <div className="backup-stat-tile tone-ocean">
+                <dt>Last USB run</dt>
+                <dd>
+                  {backups?.settings.usbLastRunAt
+                    ? formatDateTime(backups.settings.usbLastRunAt)
+                    : 'never'}
+                </dd>
+              </div>
+            </dl>
+            <p className="small muted">
+              Each run stages a fresh snapshot, verifies it, then atomically replaces the existing
+              set — a failed run can never damage the previous good copy.
+            </p>
+            {canManage && (
+              <div className="table-actions" style={{ marginTop: 8 }}>
+                <Button variant="secondary" disabled={busy !== null} onClick={() => void runUsbBackup()}>
+                  <Usb size={14} /> Back up to USB now
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={busy !== null}
+                  onClick={() => setExternalRestore('usb')}
+                >
+                  <RotateCcw size={14} /> Restore from USB
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {canManage && (
+          <div className="backup-card-footer">
+            <Button variant="primary" disabled={busy !== null} onClick={() => void saveTargets()}>
+              <HardDriveDownload size={15} /> Save backup targets
+            </Button>
+            <span className="small muted">Cloud and USB settings are saved together.</span>
+          </div>
+        )}
+      </section>
+
       {/* 3. Cleanly Arranged Backup History Ledger */}
       <section className="card mm-card-ocean">
         <div className="card-heading">
@@ -590,6 +893,79 @@ export function BackupSyncPage() {
       </section>
 
       {/* 4. Connected Device Sync Ledger */}
+      {/* Phase 3: the run ledger — status, timing and errors for every backup attempt */}
+      <section className="card mm-card-coral">
+        <div className="card-heading">
+          <div className="backup-section-title">
+            <span className="health-section-icon tone-coral">
+              <CalendarClock size={18} />
+            </span>
+            <div>
+              <h2>Backup runs</h2>
+              <p>Every manual and scheduled run — local, cloud or USB — with its outcome.</p>
+            </div>
+          </div>
+        </div>
+        {runs.length ? (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Target</th>
+                  <th scope="col">Trigger</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Started</th>
+                  <th scope="col">File</th>
+                  <th scope="col">Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {runs.map((run) => (
+                  <tr key={run.id}>
+                    <td>
+                      <span
+                        className={`mm-type-tag ${
+                          run.target === 'cloud'
+                            ? 'tone-violet'
+                            : run.target === 'usb'
+                              ? 'tone-teal'
+                              : 'tone-ocean'
+                        }`}
+                      >
+                        {run.target === 'cloud' ? 'Cloud' : run.target === 'usb' ? 'USB' : 'Local'}
+                      </span>
+                    </td>
+                    <td className="small">{run.kind === 'manual' ? 'Manual' : 'Automatic'}</td>
+                    <td>
+                      <StatusBadge tone={run.status === 'completed' ? 'green' : 'red'}>
+                        {run.status === 'completed' ? 'Completed' : 'Failed'}
+                      </StatusBadge>
+                    </td>
+                    <td className="small">{formatDateTime(run.startedAt)}</td>
+                    <td className="small">
+                      {run.fileName ? <code className="backup-file-chip">{run.fileName}</code> : '—'}
+                    </td>
+                    <td className="small">
+                      {run.status === 'failed'
+                        ? `${run.errorCode ?? 'FAILED'} — ${run.errorMessage ?? 'No detail recorded.'}`
+                        : run.sizeBytes !== null
+                          ? bytes(run.sizeBytes)
+                          : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="backup-empty-state">
+            <Database size={24} />
+            <strong>No backup runs recorded yet</strong>
+            <p className="small muted">Manual, USB and cloud runs appear here as soon as they finish.</p>
+          </div>
+        )}
+      </section>
+
       <section className="card backup-records mm-card-teal">
         <div className="card-heading">
           <div className="backup-section-title">
@@ -788,6 +1164,20 @@ export function BackupSyncPage() {
           </Field>
         </div>
       </Modal>
+      <ConfirmDialog
+        open={externalRestore !== null}
+        title={externalRestore === 'usb' ? 'Restore from the USB set?' : 'Restore from the cloud copy?'}
+        message={
+          externalRestore === 'usb'
+            ? 'The USB backup set will replace all current business data after MediMart restarts. A safety copy of the current database is kept.'
+            : 'The downloaded cloud backup will replace all current business data after MediMart restarts. A safety copy of the current database is kept.'
+        }
+        confirmLabel="Prepare restore"
+        danger
+        busy={busy === 'restore'}
+        onConfirm={() => void confirmExternalRestore()}
+        onCancel={() => setExternalRestore(null)}
+      />
     </div>
   );
 }

@@ -9,6 +9,7 @@ import type {
 } from '@medimart/shared';
 import { likePattern, paginate, todayIso } from '../inventory/common';
 import { categorySubtreeIds } from '../inventory/products';
+import type { BranchScope } from '../branch-access';
 import { readShopSettings } from './common';
 
 type PosProductRow = {
@@ -52,6 +53,20 @@ const posProductSelect = `
   LEFT JOIN categories c ON c.id = p.category_id
   LEFT JOIN stock_balances b ON b.product_id = p.id`;
 
+/** The POS product projection, optionally confined to a branch's own balances. */
+function posSelectFor(scope?: BranchScope) {
+  const globalJoin = 'LEFT JOIN stock_balances b ON b.product_id = p.id';
+  if (!scope) return { sql: posProductSelect, join: globalJoin, scopeParams: [] as string[] };
+  const scopedJoin = `LEFT JOIN branch_stock_balances b ON b.product_id = p.id AND b.branch_id IN (${scope
+    .map(() => '?')
+    .join(',')})`;
+  return {
+    sql: posProductSelect.replace(globalJoin, scopedJoin),
+    join: scopedJoin,
+    scopeParams: [...scope],
+  };
+}
+
 function computeSellableQuantity(row: PosProductRow): number {
   const stockQty = Number(row.stock_quantity);
   const totalBatched = Number(row.total_batch_remaining);
@@ -60,7 +75,9 @@ function computeSellableQuantity(row: PosProductRow): number {
     return Math.min(stockQty, validBatched);
   }
   const unbatched = Math.max(0, stockQty - totalBatched);
-  return validBatched + unbatched;
+  // Never advertise more than the caller's stock: batch remainders are business-wide, so a
+  // branch-scoped row can hold fewer units than its batches suggest.
+  return Math.min(stockQty, validBatched + unbatched);
 }
 
 async function hydrateSellingUnits(
@@ -159,6 +176,8 @@ export async function listPosProducts(
     inStockOnly?: boolean;
     page: number;
     pageSize: number;
+    /** Branches the caller may sell from; null/undefined means business-wide. */
+    scope?: BranchScope;
   },
 ): Promise<Paginated<PosProduct>> {
   const today = todayIso();
@@ -193,16 +212,25 @@ export async function listPosProducts(
   }
 
   const clause = `WHERE ${where.join(' AND ')}`;
+  const select = posSelectFor(query.scope);
   const total = (
     await db.all<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM products p LEFT JOIN stock_balances b ON b.product_id = p.id ${clause}`,
-      filterValues,
+      `SELECT COUNT(*) AS count FROM products p ${select.join} ${clause}`,
+      [...select.scopeParams, ...filterValues],
     )
   )[0]!.count;
 
   const rows = await db.all<PosProductRow>(
-    `${posProductSelect} ${clause} ORDER BY p.name ASC, p.id ASC LIMIT ? OFFSET ?`,
-    [today, today, today, ...filterValues, query.pageSize, (query.page - 1) * query.pageSize],
+    `${select.sql} ${clause} ORDER BY p.name ASC, p.id ASC LIMIT ? OFFSET ?`,
+    [
+      today,
+      today,
+      today,
+      ...select.scopeParams,
+      ...filterValues,
+      query.pageSize,
+      (query.page - 1) * query.pageSize,
+    ],
   );
   const unitsByProduct = await hydrateSellingUnits(db, rows);
   return paginate(
@@ -216,16 +244,18 @@ export async function listPosProducts(
 export async function lookupPosProductByCode(
   db: SqlExecutor,
   code: string,
+  scope?: BranchScope,
 ): Promise<PosProduct | null> {
   const today = todayIso();
   const trimmed = code.trim();
+  const select = posSelectFor(scope);
   const rows = await db.all<PosProductRow>(
-    `${posProductSelect}
+    `${select.sql}
     WHERE p.deleted_at IS NULL AND p.status = 'active'
       AND (p.barcode = ? COLLATE NOCASE OR p.sku = ? COLLATE NOCASE)
     ORDER BY (CASE WHEN p.barcode = ? COLLATE NOCASE THEN 0 ELSE 1 END) ASC
     LIMIT 1`,
-    [today, today, today, trimmed, trimmed, trimmed],
+    [today, today, today, ...select.scopeParams, trimmed, trimmed, trimmed],
   );
   const row = rows[0];
   if (!row) return null;

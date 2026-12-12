@@ -42,7 +42,10 @@ export function originGuard(config: ApiConfig): RequestHandler {
     }
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-CSRF-Token');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type,Authorization,X-CSRF-Token,X-MediMart-Branch',
+      );
       res.status(204).end();
       return;
     }
@@ -74,6 +77,28 @@ export function requireAuth(service: AuthService): RequestHandler {
       const csrf = req.get('x-csrf-token');
       if (!csrf || !secureEqual(csrf, csrfForToken(token)))
         throw new ApiError(403, 'CSRF_INVALID', 'Refresh the application before trying again.');
+    }
+    /*
+     * Phase 3: an optional branch selection narrows this request to one location. The header is
+     * never trusted on its own — it must name an existing branch, and an account with assignments
+     * may only select one of its own. An invalid selection fails the request instead of silently
+     * falling back, so a misconfigured client can never read another branch's records.
+     */
+    const requestedBranch = req.get('x-medimart-branch');
+    if (requestedBranch) {
+      if (!/^[0-9a-f-]{36}$/i.test(requestedBranch))
+        throw new ApiError(400, 'BRANCH_INVALID', 'The selected branch is not valid.');
+      const branchId = requestedBranch.toLowerCase();
+      if (req.auth.user.branchIds.length > 0) {
+        if (!req.auth.user.branchIds.includes(branchId))
+          throw new ApiError(
+            403,
+            'BRANCH_ACCESS_DENIED',
+            'Your account is not assigned to that branch.',
+          );
+      } else if (!(await service.branchExists(branchId)))
+        throw new ApiError(404, 'BRANCH_NOT_FOUND', 'That branch does not exist.');
+      req.auth.activeBranchId = branchId;
     }
     next();
   };

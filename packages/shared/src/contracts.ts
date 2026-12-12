@@ -84,6 +84,12 @@ export type UserProfile = {
   email: string;
   roles: RoleCode[];
   permissions: Permission[];
+  /**
+   * Branches this account may act for. Empty means unrestricted (owner/administrator accounts
+   * that were never assigned to a location); a non-empty list confines every read and write to
+   * those branches.
+   */
+  branchIds: string[];
 };
 export type SessionResponse = {
   user: UserProfile;

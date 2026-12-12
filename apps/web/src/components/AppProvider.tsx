@@ -28,9 +28,18 @@ async function readWorkspace(api: ApiClient, runtime: Runtime): Promise<Snapshot
     return { connection: 'offline', bootstrap: null, session: null };
   }
 }
+const BRANCH_STORAGE_KEY = 'medimart.activeBranch';
+function readStoredBranch(): string | null {
+  try {
+    return window.localStorage.getItem(BRANCH_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
 export function AppProvider({ runtime, children }: { runtime: Runtime; children: ReactNode }) {
   const api = useMemo(() => new ApiClient(runtime), [runtime]);
   const [session, setSession] = useState<SessionResponse | null>(null);
+  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(readStoredBranch);
   const [connection, setConnection] = useState<ConnectionStatus>(
     runtime.native && !runtime.serverUrl ? 'unconfigured' : 'checking',
   );
@@ -49,6 +58,30 @@ export function AppProvider({ runtime, children }: { runtime: Runtime; children:
     toastSeq.current += 1;
     setToast({ message, tone, id: toastSeq.current });
   }, []);
+  const setActiveBranch = useCallback(
+    (branchId: string | null) => {
+      setSelectedBranchId(branchId);
+      try {
+        if (branchId) window.localStorage.setItem(BRANCH_STORAGE_KEY, branchId);
+        else window.localStorage.removeItem(BRANCH_STORAGE_KEY);
+      } catch {
+        // Storage can be unavailable in private mode; the in-memory selection still applies.
+      }
+    },
+    [],
+  );
+  /**
+   * Phase 3: the branch every request is scoped to, derived during render. Unrestricted
+   * accounts never send a header; confined accounts always work inside one of their assigned
+   * branches — a stale selection from another account falls back to the first assignment.
+   */
+  const sessionUser = session?.user ?? null;
+  const activeBranchId = (() => {
+    if (!sessionUser || sessionUser.branchIds.length === 0) return null;
+    if (selectedBranchId !== null && sessionUser.branchIds.includes(selectedBranchId))
+      return selectedBranchId;
+    return sessionUser.branchIds[0] ?? null;
+  })();
   const acceptSession = useCallback(
     (value: SessionResponse | null) => {
       api.setSession(value);
@@ -176,6 +209,10 @@ export function AppProvider({ runtime, children }: { runtime: Runtime; children:
       active = false;
     };
   }, [api, connection, notify, refresh, runtime, session]);
+  // Push the derived branch to the API client (an external system) whenever it changes.
+  useEffect(() => {
+    api.setActiveBranch(activeBranchId);
+  }, [api, activeBranchId]);
   const value: AppContextValue = {
     runtime,
     api,
@@ -183,6 +220,8 @@ export function AppProvider({ runtime, children }: { runtime: Runtime; children:
     session,
     connection,
     bootstrap,
+    activeBranchId,
+    setActiveBranch,
     refresh,
     notify,
     async signIn(input) {
