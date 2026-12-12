@@ -8,3 +8,4 @@ export * from './offline';
 export * from './server-url';
 export * from './finance';
 export * from './healthcare';
+export * from './hardware';

@@ -9432,3 +9432,349 @@ textarea:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Phase 4 — hardware: barcodes, printers, monitors, CCTV and power protection */
+.hardware-workspace-intro h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  letter-spacing: -0.2px;
+}
+.hardware-workspace-intro p {
+  margin: 0 0 14px;
+  color: var(--muted);
+  max-width: 74ch;
+  line-height: 1.55;
+}
+.hardware-workspace .hardware-tab-note {
+  margin: 4px 0 14px;
+}
+.hardware-workspace .page-heading {
+  margin-top: 4px;
+}
+.hardware-panel > .card + .card,
+.hardware-panel > .hardware-grid + .card,
+.hardware-panel > .card + .hardware-grid,
+.hardware-panel > .hardware-grid + .hardware-grid {
+  margin-top: 16px;
+}
+.hardware-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  align-items: start;
+}
+.hardware-grid > .card + .card {
+  margin-top: 0;
+}
+.hardware-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hardware-list > li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+}
+.hardware-list > li > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.hardware-list-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.hardware-note,
+.hardware-access,
+.hardware-warning {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.hardware-note {
+  background: var(--info-soft);
+  color: var(--info);
+  border: 1px solid #bae6fd;
+}
+.hardware-note p,
+.hardware-access p,
+.hardware-warning p {
+  margin: 0;
+}
+/* Plain paragraphs keep normal text flow; the flex layout above is only for icon + paragraph rows. */
+p.hardware-note,
+p.hardware-access,
+p.hardware-warning {
+  display: block;
+}
+.hardware-access {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid #fde68a;
+}
+.hardware-warning {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid #fde68a;
+}
+.hardware-honesty > div {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.hardware-honesty h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+.hardware-honesty p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.hardware-facts {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.hardware-subheading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  margin: 18px 0 8px;
+}
+.hardware-checks {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+.inline-field-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.inline-field-row input {
+  flex: 1;
+}
+.fieldset-reset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.hardware-stat-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  margin-bottom: 16px;
+}
+.hardware-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+.hardware-stat span {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--muted-soft);
+}
+.hardware-stat strong {
+  font-size: 17px;
+}
+.hardware-stat small {
+  color: var(--muted);
+}
+.hardware-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 12px 0;
+}
+.camera-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin: 12px 0;
+}
+.camera-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+}
+.camera-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.camera-edit-row {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 2fr 0.6fr 1.4fr auto;
+  align-items: center;
+}
+.cctv-window .hardware-list {
+  margin-top: 10px;
+}
+.hardware-panel .mono,
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.4px;
+}
+.scan-result {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--green-light);
+  border: 1px solid var(--green-soft);
+}
+.scan-result > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.barcode-workspace {
+  display: grid;
+  gap: 22px;
+  grid-template-columns: minmax(240px, 1fr) minmax(280px, 1.4fr);
+  align-items: start;
+}
+.barcode-symbol {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.barcode-unprintable {
+  color: var(--danger);
+  font-size: 12px;
+}
+.barcode-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.barcode-preview {
+  display: flex;
+  justify-content: center;
+  padding: 14px;
+  background: var(--canvas-sunken);
+  border-radius: var(--radius-sm);
+}
+.barcode-label-sheet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px;
+  background: var(--canvas-sunken);
+  border-radius: var(--radius-sm);
+}
+.barcode-label {
+  width: 52mm;
+  min-height: 30mm;
+  padding: 2mm;
+  background: #fff;
+  border: 1px dashed var(--line-strong);
+  color: #111;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1mm;
+  text-align: center;
+}
+.barcode-label-name {
+  font-size: 8.5pt;
+  font-weight: 600;
+  line-height: 1.15;
+  max-height: 2.4em;
+  overflow: hidden;
+}
+.barcode-label-sku,
+.barcode-label-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 7.5pt;
+  letter-spacing: 1px;
+}
+.barcode-label-footer {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 7pt;
+  color: #333;
+}
+.barcode-label-unprintable {
+  font-size: 7pt;
+  color: #b91c1c;
+}
+.test-slip {
+  margin: 0 auto;
+}
+
+/* The print profile chosen in Hardware → Receipt printers. `window.print()` has no paper argument,
+   so the stylesheet is what makes an 80 mm roll and an A4 sheet print correctly. */
+@media print {
+  html.print-thermal-58 .receipt-sheet {
+    width: 52mm !important;
+    max-width: 52mm !important;
+    padding: 1mm !important;
+    font-size: 8pt !important;
+  }
+  html.print-thermal-80 .receipt-sheet {
+    width: 76mm !important;
+    max-width: 76mm !important;
+    padding: 2mm !important;
+    font-size: 9pt !important;
+  }
+  html.print-a4 .receipt-sheet {
+    width: 100% !important;
+    max-width: 190mm !important;
+    padding: 8mm !important;
+    font-size: 11pt !important;
+  }
+  html[data-print-copies='2'] .receipt-sheet,
+  html[data-print-copies='3'] .receipt-sheet {
+    break-inside: avoid;
+  }
+  .barcode-label-sheet {
+    gap: 0 !important;
+  }
+  .barcode-label {
+    border: 0 !important;
+    break-inside: avoid;
+  }
+  .barcode-preview,
+  .hardware-grid,
+  .hardware-stat-grid {
+    background: #fff !important;
+  }
+}

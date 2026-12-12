@@ -24,6 +24,8 @@ Both adapters enable foreign keys, WAL, `synchronous=FULL`, and a 5-second busy 
 | 10      | `purchasing_receiving_supplier_payments_and_expenses` | Purchase orders/lines, goods receipts/lines, supplier payments/allocations, expense categories, expenses and reversals |
 | 11      | `finance_permissions_and_expense_categories`          | 12 Phase 5 permissions, role grants and 12 operating expense categories                                                |
 
+Phase 4 adds one more migration; the full current plan ends at version 19 (see below).
+
 The entire pending plan runs in a serialized `BEGIN IMMEDIATE` transaction. Each ledger entry has a UUID, version, name, SHA-256 checksum, and application timestamp. The runner checks contiguous versions, names and checksums, rejects newer/unknown databases, and checks foreign-key integrity before commit. Failed DDL and ledger writes roll back together.
 
 `seed-v1.ts` is an **immutable historical snapshot**, intentionally independent of the live permission catalog. Editing a released migration, its helpers, or its snapshot is a breaking change. Add version 6+ for changes. There is no automatic destructive downgrade/reset command.
@@ -123,3 +125,44 @@ There is no operational backup/restore feature yet. Do **not** copy only a live 
 For development inspection, stop the API cleanly before copying its database files. Never delete, rename, or reset a populated application database to bypass a migration error. Investigate drift against the exact released code and retain an offline copy of the original files.
 
 Android cloud backup and device transfer are disabled/excluded to prevent copying identity or an encrypted database without its Keystore keys. Device loss, uninstall, app-data clearing and key loss are **not recoverable through Phase 1**. A key-recovery/backup procedure is a release prerequisite before storing real business records.
+
+## Phase 4 tables (8 tables, migration v19)
+
+| Version | Name                                                     | Responsibility                                                                                                                                 |
+| ------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 17      | `branches_transfers_and_backup_targets`                  | Branches, per-branch balances, stock transfers and multi-target backup bookkeeping (Phase 3)                                                   |
+| 18      | `stock_movements_branch_and_transfer_types`              | `stock_movements` rebuild adding `branch_id` and the transfer ledger types, preserving every row                                               |
+| 19      | `hardware_barcodes_printers_workstations_cctv_and_power` | Barcode assignments, printer profiles, print jobs, workstations, CCTV systems/cameras/access log, power events and seven hardware capabilities |
+
+| Table              | Main responsibility / invariants                                                                                                                                                            |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `product_barcodes` | Additional scannable codes: `code` is `UNIQUE COLLATE NOCASE`, symbology is constrained, `UPDATE` is refused by trigger, and triggers keep the `is_primary` row equal to `products.barcode` |
+| `printer_profiles` | Named printers per branch and paper class; a partial unique index allows exactly one default per `(branch, kind)`                                                                           |
+| `print_jobs`       | Append-only evidence of prints sent (`sale_receipt`, `printer_test`, `a4_invoice`); `status` says what the browser reported, never that paper emerged                                       |
+| `workstations`     | Extra screens on one computer; `UNIQUE (installation_key, role)` prevents double registration; `mode` separates the selling screen from read-only displays                                  |
+| `cctv_systems`     | A recorder the shop already owns: viewing method, address, `clock_offset_seconds` (±7200), `retention_days`. No video is stored here                                                        |
+| `cctv_cameras`     | Channels on a system; `UNIQUE (system_id, channel)`                                                                                                                                         |
+| `cctv_access_logs` | Append-only record of who reviewed which sale's footage and why; `UPDATE`/`DELETE` refused by trigger                                                                                       |
+| `power_events`     | Append-only journal of unclean startups, integrity checks and battery-low notices; `UPDATE`/`DELETE` refused by trigger                                                                     |
+
+`products.barcode` remains the authoritative scan code for the POS; the additional assignments
+supplement it. `product_barcodes` rows are mirrored from the catalogue by an `AFTER INSERT` and two
+`AFTER UPDATE OF barcode` triggers, so the two can never disagree. Those two triggers have
+**disjoint `WHEN` conditions** (code present vs. cleared) instead of one trigger with two statements,
+because Android's `SQLiteDatabase.execSQL` — and therefore the Capacitor bridge the APK uses —
+compiles and runs only the **first** statement in a string. A multi-statement trigger body creates
+successfully under Node and then fails on a device with `incomplete input ... while compiling:
+CREATE TRIGGER`. Every trigger in this schema has a single-statement body, and
+`tests/database.test.ts` now pins that rule for the whole migration plan. All Phase 4 tables are
+`STRICT`.
+
+### Power-loss behaviour
+
+Every adapter opens SQLite with `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON` and a
+5-second `busy_timeout`. Each write runs inside one serialized `BEGIN IMMEDIATE` transaction, so a
+sale's stock movements, payment rows and receipt number commit together or roll back together. A
+power cut mid-write therefore leaves either the previous committed state or the new one; the WAL is
+replayed on the next open. The API entry point writes a `runtime_state` setting (`running` at start,
+`clean` on a graceful stop, after `PRAGMA wal_checkpoint(TRUNCATE)`), and a startup that finds
+`running` journals an `unclean_startup` power event. That journal reports the outage; it never
+attempts a repair by deleting or rewriting data.

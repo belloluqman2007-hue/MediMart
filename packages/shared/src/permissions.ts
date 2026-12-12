@@ -83,6 +83,14 @@ export const permissions = [
   'stock.transfer.view',
   'stock.transfer.create',
   'stock.transfer.receive',
+  // Phase 4 — hardware, CCTV linkage and power protection.
+  'hardware.view',
+  'hardware.manage',
+  'cctv.view',
+  'cctv.manage',
+  'cctv.audit',
+  'power.view',
+  'power.manage',
 ] as const;
 export type Permission = (typeof permissions)[number];
 /**
@@ -170,6 +178,13 @@ export const permissionDescriptions: Record<Permission, string> = {
   'stock.transfer.view': 'See stock transfers between branches',
   'stock.transfer.create': 'Send stock to another branch',
   'stock.transfer.receive': 'Receive transferred stock into a branch',
+  'hardware.view': 'See barcode labels, printers and workstation settings',
+  'hardware.manage': 'Configure printers, workstations and barcode labels',
+  'cctv.view': 'See the CCTV linkage for a sale and open the recorder log',
+  'cctv.manage': 'Register the CCTV system, its cameras and clock offset',
+  'cctv.audit': 'Read the CCTV access log (who reviewed which footage, and why)',
+  'power.view': 'See the power-backup configuration and database safety status',
+  'power.manage': 'Change the power-backup configuration and run an integrity check',
 };
 export const roleCodes = [
   'owner',
@@ -249,6 +264,10 @@ export const rolePermissions: Record<RoleCode, readonly Permission[]> = {
     'stock.transfer.view',
     'stock.transfer.create',
     'stock.transfer.receive',
+    'hardware.view',
+    'hardware.manage',
+    'cctv.view',
+    'power.view',
   ],
   pharmacist: [
     ...basic,
@@ -308,6 +327,8 @@ export const rolePermissions: Record<RoleCode, readonly Permission[]> = {
     // Phase 6: park sales while the shop computer is unreachable, then synchronize them.
     'sync.view',
     'sync.manage',
+    // Phase 4: a cashier picks the printer and reprints a receipt; nothing more.
+    'hardware.view',
   ],
   storekeeper: [
     ...basic,

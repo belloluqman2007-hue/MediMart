@@ -17,6 +17,12 @@ import { AuditLogsPage } from './features/administration/AuditLogsPage';
 import { BackupSyncPage } from './features/BackupSyncPage';
 import { BranchesPage } from './features/BranchesPage';
 import { SettingsPage } from './features/SettingsPage';
+import { HardwarePage } from './features/hardware/HardwarePage';
+import { BarcodePanel } from './features/hardware/BarcodePanel';
+import { PrintingPanel } from './features/hardware/PrintingPanel';
+import { WorkstationsPanel } from './features/hardware/WorkstationsPanel';
+import { CctvPanel } from './features/hardware/CctvPanel';
+import { PowerPanel } from './features/hardware/PowerPanel';
 import { InventoryLayout } from './features/inventory/InventoryLayout';
 import { InventoryDashboard } from './features/inventory/InventoryDashboard';
 import { ProductsPage } from './features/inventory/ProductsPage';
@@ -144,6 +150,14 @@ export function App({ runtime }: { runtime: Runtime }) {
             <Route element={<AppShell />}>
               <Route index element={<Dashboard />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="hardware" element={<HardwarePage />}>
+                <Route index element={<BarcodePanel />} />
+                <Route path="barcodes" element={<BarcodePanel />} />
+                <Route path="printers" element={<PrintingPanel />} />
+                <Route path="workstations" element={<WorkstationsPanel />} />
+                <Route path="cctv" element={<CctvPanel />} />
+                <Route path="power" element={<PowerPanel />} />
+              </Route>
               <Route path="inventory" element={<InventoryLayout />}>
                 <Route index element={<InventoryDashboard />} />
                 <Route path="products" element={<ProductsPage />} />

@@ -5,6 +5,7 @@ import { inventoryMigrations } from './migrations-inventory';
 import { deviceMigrations } from './migrations-device';
 import { offlineMigrations } from './migrations-offline';
 import { phase3Migrations, DEFAULT_BRANCH_ID } from './migrations-phase3';
+import { phase4Migrations } from './migrations-phase4';
 import { phase8Migrations } from './migrations-phase8';
 import { salesMigrations } from './migrations-sales';
 import { timestamp, uuid } from './schema-helpers';
@@ -188,4 +189,5 @@ export const migrations: readonly Migration[] = [
   ...phase8Migrations,
   operations,
   ...phase3Migrations,
+  ...phase4Migrations,
 ];
