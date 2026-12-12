@@ -458,6 +458,7 @@ describe('server addresses and HTTP transport', () => {
         email: 'test@example.test',
         roles: [],
         permissions: [],
+        branchIds: [],
       },
       expiresAt: '2099-01-01',
       csrfToken: 'csrf-proof',

@@ -6,15 +6,21 @@ import type {
   SalesReport,
   SalesTrendPoint,
 } from '@medimart/shared';
+import type { BranchScope } from '../branch-access';
 import { ApiError } from '../../errors';
 import { addDays, todayIso } from '../inventory/common';
 import { mapSaleSummary, saleHeaderSelect, type SaleHeaderRow } from './transactions';
+
+/** `AND branch_id IN (...)` for a confined caller; empty when unrestricted. */
+const salesBranchFilter = (scope: BranchScope | null | undefined, column = 'branch_id') =>
+  scope && scope.length > 0 ? ` AND ${column} IN (${scope.map(() => '?').join(',')})` : '';
 
 async function computeFinancialSeparation(
   db: SqlExecutor,
   fromDate: string,
   toDate: string,
   includeProfit: boolean,
+  scope?: BranchScope,
 ): Promise<{
   completedCount: number;
   voidedCount: number;
@@ -43,8 +49,8 @@ async function computeFinancialSeparation(
         COALESCE(SUM(CASE WHEN status != 'voided' THEN cogs_kobo ELSE 0 END), 0) AS sales_cogs,
         COALESCE(SUM(CASE WHEN status != 'voided' THEN initial_outstanding_kobo ELSE 0 END), 0) AS period_credit
       FROM sales
-      WHERE created_at >= ? AND created_at <= ?`,
-      [fromIso, toIso],
+      WHERE created_at >= ? AND created_at <= ?${salesBranchFilter(scope)}`,
+      [fromIso, toIso, ...(scope ?? [])],
     )
   )[0]!;
 
@@ -58,9 +64,9 @@ async function computeFinancialSeparation(
         COUNT(*) AS refund_count,
         COALESCE(SUM(total_reversed_kobo), 0) AS refund_total,
         COALESCE(SUM(cogs_reversed_kobo), 0) AS refund_cogs
-      FROM sale_reversals
-      WHERE reversal_type = 'refund' AND created_at >= ? AND created_at <= ?`,
-      [fromIso, toIso],
+      FROM sale_reversals sr JOIN sales s ON s.id = sr.sale_id
+      WHERE sr.reversal_type = 'refund' AND sr.created_at >= ? AND sr.created_at <= ?${salesBranchFilter(scope, 's.branch_id')}`,
+      [fromIso, toIso, ...(scope ?? [])],
     )
   )[0]!;
 
@@ -73,23 +79,26 @@ async function computeFinancialSeparation(
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN net_amount_kobo ELSE -net_amount_kobo END), 0) AS net_received
     FROM cash_events
     WHERE method IN ('cash','bank_transfer','pos_terminal')
-      AND created_at >= ? AND created_at <= ?
+      AND created_at >= ? AND created_at <= ?${salesBranchFilter(scope)}
     GROUP BY method`,
-    [fromIso, toIso],
+    [fromIso, toIso, ...(scope ?? [])],
   );
 
-  const debtPaymentAgg = await db.all<{
-    method: 'cash' | 'bank_transfer' | 'pos_terminal';
-    repaid: number;
-  }>(
-    `SELECT
-      method,
-      COALESCE(SUM(amount_kobo), 0) AS repaid
-    FROM debt_payments
-    WHERE created_at >= ? AND created_at <= ?
-    GROUP BY method`,
-    [fromIso, toIso],
-  );
+  // Debt repayments carry no branch attribution; a confined report omits them.
+  const debtPaymentAgg = scope
+    ? []
+    : await db.all<{
+        method: 'cash' | 'bank_transfer' | 'pos_terminal';
+        repaid: number;
+      }>(
+        `SELECT
+          method,
+          COALESCE(SUM(amount_kobo), 0) AS repaid
+        FROM debt_payments
+        WHERE created_at >= ? AND created_at <= ?
+        GROUP BY method`,
+        [fromIso, toIso],
+      );
 
   const liveDebtRow = (
     await db.all<{ outstanding: number }>(
@@ -165,6 +174,7 @@ async function computeDailyTrends(
   fromDate: string,
   toDate: string,
   includeProfit: boolean,
+  scope?: BranchScope,
 ): Promise<SalesTrendPoint[]> {
   const fromIso = `${fromDate}T00:00:00.000Z`;
   const toIso = `${toDate}T23:59:59.999Z`;
@@ -183,9 +193,9 @@ async function computeDailyTrends(
       COALESCE(SUM(CASE WHEN status != 'voided' THEN initial_outstanding_kobo ELSE 0 END), 0) AS credit_sales,
       COALESCE(SUM(CASE WHEN status != 'voided' THEN cogs_kobo ELSE 0 END), 0) AS cogs
     FROM sales
-    WHERE created_at >= ? AND created_at <= ?
+    WHERE created_at >= ? AND created_at <= ?${salesBranchFilter(scope)}
     GROUP BY substr(created_at, 1, 10)`,
-    [fromIso, toIso],
+    [fromIso, toIso, ...(scope ?? [])],
   );
 
   const refundsByDay = await db.all<{
@@ -194,13 +204,13 @@ async function computeDailyTrends(
     refund_cogs: number;
   }>(
     `SELECT
-      substr(created_at, 1, 10) AS day,
-      COALESCE(SUM(total_reversed_kobo), 0) AS refund_total,
-      COALESCE(SUM(cogs_reversed_kobo), 0) AS refund_cogs
-    FROM sale_reversals
-    WHERE reversal_type = 'refund' AND created_at >= ? AND created_at <= ?
-    GROUP BY substr(created_at, 1, 10)`,
-    [fromIso, toIso],
+      substr(sr.created_at, 1, 10) AS day,
+      COALESCE(SUM(sr.total_reversed_kobo), 0) AS refund_total,
+      COALESCE(SUM(sr.cogs_reversed_kobo), 0) AS refund_cogs
+    FROM sale_reversals sr JOIN sales s ON s.id = sr.sale_id
+    WHERE sr.reversal_type = 'refund' AND sr.created_at >= ? AND sr.created_at <= ?${salesBranchFilter(scope, 's.branch_id')}
+    GROUP BY substr(sr.created_at, 1, 10)`,
+    [fromIso, toIso, ...(scope ?? [])],
   );
 
   const saleMoneyByDay = await db.all<{
@@ -212,23 +222,26 @@ async function computeDailyTrends(
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN net_amount_kobo ELSE -net_amount_kobo END), 0) AS net_money
     FROM cash_events
     WHERE method IN ('cash','bank_transfer','pos_terminal')
-      AND created_at >= ? AND created_at <= ?
+      AND created_at >= ? AND created_at <= ?${salesBranchFilter(scope)}
     GROUP BY substr(created_at, 1, 10)`,
-    [fromIso, toIso],
+    [fromIso, toIso, ...(scope ?? [])],
   );
 
-  const debtMoneyByDay = await db.all<{
-    day: string;
-    repaid_money: number;
-  }>(
-    `SELECT
-      substr(created_at, 1, 10) AS day,
-      COALESCE(SUM(amount_kobo), 0) AS repaid_money
-    FROM debt_payments
-    WHERE created_at >= ? AND created_at <= ?
-    GROUP BY substr(created_at, 1, 10)`,
-    [fromIso, toIso],
-  );
+  // Debt repayments carry no branch attribution; a confined trend omits them.
+  const debtMoneyByDay = scope
+    ? []
+    : await db.all<{
+        day: string;
+        repaid_money: number;
+      }>(
+        `SELECT
+          substr(created_at, 1, 10) AS day,
+          COALESCE(SUM(amount_kobo), 0) AS repaid_money
+        FROM debt_payments
+        WHERE created_at >= ? AND created_at <= ?
+        GROUP BY substr(created_at, 1, 10)`,
+        [fromIso, toIso],
+      );
 
   const salesMap = new Map(salesByDay.map((r) => [r.day, r]));
   const refundMap = new Map(refundsByDay.map((r) => [r.day, r]));
@@ -256,12 +269,13 @@ async function computeDailyTrends(
 export async function salesDashboardSummary(
   db: SqlExecutor,
   includeProfit: boolean,
+  scope?: BranchScope,
 ): Promise<SalesDashboardSummary> {
   const today = todayIso();
   const weekStart = addDays(today, -6);
 
-  const todayStats = await computeFinancialSeparation(db, today, today, includeProfit);
-  const trends = await computeDailyTrends(db, weekStart, today, includeProfit);
+  const todayStats = await computeFinancialSeparation(db, today, today, includeProfit, scope);
+  const trends = await computeDailyTrends(db, weekStart, today, includeProfit, scope);
 
   const debtCounts = (
     await db.all<{ open_count: number; customers_count: number }>(
@@ -274,7 +288,8 @@ export async function salesDashboardSummary(
   )[0]!;
 
   const recentSales = await db.all<SaleHeaderRow>(
-    `${saleHeaderSelect} ORDER BY s.created_at DESC, s.id DESC LIMIT 8`,
+    `${saleHeaderSelect} WHERE 1=1${salesBranchFilter(scope)} ORDER BY s.created_at DESC, s.id DESC LIMIT 8`,
+    scope ?? [],
   );
 
   return {
@@ -291,7 +306,7 @@ export async function salesDashboardSummary(
 
 export async function salesFinancialReport(
   db: SqlExecutor,
-  query: { from?: string; to?: string },
+  query: { from?: string; to?: string; scope?: BranchScope },
 ): Promise<SalesReport> {
   const today = todayIso();
   const to = query.to ?? today;
@@ -300,19 +315,24 @@ export async function salesFinancialReport(
     throw new ApiError(400, 'INVALID_DATE_RANGE', 'Start date cannot be after end date.');
   }
 
-  const stats = await computeFinancialSeparation(db, from, to, true);
-  const trends = await computeDailyTrends(db, from, to, true);
+  const scope = query.scope;
+  const stats = await computeFinancialSeparation(db, from, to, true, scope);
+  const trends = await computeDailyTrends(db, from, to, true, scope);
 
   const fromIso = `${from}T00:00:00.000Z`;
   const toIso = `${to}T23:59:59.999Z`;
 
-  // Refunds belong to the day of the refund, even for prior-period sales.
+  // Refunds belong to the day of the refund, even for prior-period sales. A confined caller
+  // only sees sales (and refunds of sales) from their own branches.
+  const scopeCond =
+    scope && scope.length > 0 ? `s.branch_id IN (${scope.map(() => '?').join(',')}) AND ` : '';
   const events = `WITH events AS (
  SELECT si.sale_id,si.product_id,si.base_quantity AS units,si.net_total_kobo AS revenue,si.cogs_kobo AS cost
- FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.status!='voided' AND s.created_at BETWEEN ? AND ?
+ FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE ${scopeCond}s.status!='voided' AND s.created_at BETWEEN ? AND ?
  UNION ALL SELECT r.sale_id,i.product_id,-i.base_quantity,-i.amount_kobo,-i.cogs_reversed_kobo
- FROM sale_reversal_items i JOIN sale_reversals r ON r.id=i.reversal_id WHERE r.reversal_type='refund' AND r.created_at BETWEEN ? AND ?)`;
-  const window = [fromIso, toIso, fromIso, toIso];
+ FROM sale_reversal_items i JOIN sale_reversals r ON r.id=i.reversal_id JOIN sales s ON s.id=r.sale_id WHERE ${scopeCond}r.reversal_type='refund' AND r.created_at BETWEEN ? AND ?)`;
+  const scopeParams = scope && scope.length > 0 ? [...scope, ...scope] : [];
+  const window = [...scopeParams, fromIso, toIso, ...scopeParams, fromIso, toIso];
   const breakdown = await db.all<SalesReport['breakdown'][number]>(
     `${events}, facts AS (
  SELECT e.*,s.pricing,s.receipt_number,s.sold_by,u.full_name,c.name AS category,c.id AS category_id,s.customer_name_snapshot,s.customer_id
@@ -324,14 +344,16 @@ export async function salesFinancialReport(
  UNION ALL SELECT 'Transaction',sale_id,receipt_number,SUM(revenue),SUM(cost) FROM facts GROUP BY sale_id`,
     window,
   );
+  const movementScopeCond =
+    scope && scope.length > 0 ? ` AND branch_id IN (${scope.map(() => '?').join(',')})` : '';
   const turnover = await db.all<SalesReport['turnover'][number]>(
     `${events}, movement AS (
- SELECT product_id,SUM(CASE WHEN created_at<? THEN quantity ELSE 0 END) opening,SUM(quantity) closing FROM stock_movements WHERE created_at<=? GROUP BY product_id),
+ SELECT product_id,SUM(CASE WHEN created_at<? THEN quantity ELSE 0 END) opening,SUM(quantity) closing FROM stock_movements WHERE created_at<=?${movementScopeCond} GROUP BY product_id),
  volumes AS (SELECT product_id,SUM(units) sold FROM events GROUP BY product_id)
  SELECT p.id,p.name,COALESCE(v.sold,0) sold,COALESCE(m.opening,0) opening,COALESCE(m.closing,0) closing,
  ROUND(2.0*COALESCE(v.sold,0)/NULLIF(m.opening+m.closing,0),2) turns FROM products p LEFT JOIN movement m ON p.id=m.product_id LEFT JOIN volumes v ON p.id=v.product_id
  WHERE p.deleted_at IS NULL AND (m.closing>0 OR v.sold IS NOT NULL) ORDER BY sold,p.name`,
-    [...window, fromIso, toIso],
+    [...window, fromIso, toIso, ...(scope ?? [])],
   );
   const topProductsRows = await db.all<{
     product_id: string;

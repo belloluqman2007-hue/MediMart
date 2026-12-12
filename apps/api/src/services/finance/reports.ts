@@ -23,11 +23,16 @@ import type {
   SupplierPaymentReportRow,
 } from '@medimart/shared';
 import { financialReportLabels } from '@medimart/shared';
+import type { BranchScope } from '../branch-access';
 import { ApiError } from '../../errors';
 import { todayIso } from '../inventory/common';
 import { inventoryValuation } from '../inventory/valuation';
 import { supplierBalanceSnapshot } from './accounts';
 import { buildCsv, dateRangeIso, reportWindow } from './common';
+
+/** `AND branch_id IN (...)` for a confined caller; empty string when unrestricted. */
+const branchFilter = (scope: BranchScope, column = 'branch_id') =>
+  scope ? ` AND ${column} IN (${scope.map(() => '?').join(',')})` : '';
 import { expenseSelect, mapExpense, type ExpenseRow } from './expenses';
 import { mapPurchaseOrderSummary, purchaseOrderSelect, type PurchaseOrderRow } from './records';
 
@@ -114,6 +119,7 @@ async function salesFinancials(
   db: SqlExecutor,
   fromIso: string,
   toIso: string,
+  scope?: BranchScope,
 ): Promise<SalesFinancials> {
   const sales = (
     await db.all<{
@@ -128,17 +134,17 @@ async function salesFinancials(
         COALESCE(SUM(total_kobo),0) AS total,
         COALESCE(SUM(cogs_kobo),0) AS cogs,
         COUNT(*) AS count
-      FROM sales WHERE status != 'voided' AND created_at >= ? AND created_at <= ?`,
-      [fromIso, toIso],
+      FROM sales WHERE status != 'voided' AND created_at >= ? AND created_at <= ?${branchFilter(scope ?? null)}`,
+      [fromIso, toIso, ...(scope ?? [])],
     )
   )[0]!;
   const refunds = (
     await db.all<{ count: number; amount: number; cogs: number }>(
       `SELECT COUNT(*) AS count, COALESCE(SUM(total_reversed_kobo),0) AS amount,
         COALESCE(SUM(cogs_reversed_kobo),0) AS cogs
-      FROM sale_reversals
-      WHERE reversal_type = 'refund' AND created_at >= ? AND created_at <= ?`,
-      [fromIso, toIso],
+      FROM sale_reversals sr JOIN sales s ON s.id = sr.sale_id
+      WHERE sr.reversal_type = 'refund' AND sr.created_at >= ? AND sr.created_at <= ?${branchFilter(scope ?? null, 's.branch_id')}`,
+      [fromIso, toIso, ...(scope ?? [])],
     )
   )[0]!;
   const netSales = Number(sales.total) - Number(refunds.amount);
@@ -159,21 +165,26 @@ async function collectionsFinancials(
   db: SqlExecutor,
   fromIso: string,
   toIso: string,
+  scope?: BranchScope,
 ): Promise<CollectionsFinancials> {
   const saleRows = await db.all<{ method: PaymentMethod; net: number; refunds: number }>(
     `SELECT method,
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN net_amount_kobo ELSE -net_amount_kobo END),0) AS net,
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN 0 ELSE net_amount_kobo END),0) AS refunds
     FROM cash_events
-    WHERE method IN ('cash','bank_transfer','pos_terminal') AND created_at >= ? AND created_at <= ?
+    WHERE method IN ('cash','bank_transfer','pos_terminal') AND created_at >= ? AND created_at <= ?${branchFilter(scope ?? null)}
     GROUP BY method`,
-    [fromIso, toIso],
+    [fromIso, toIso, ...(scope ?? [])],
   );
-  const debtRows = await db.all<{ method: PaymentMethod; repaid: number }>(
-    `SELECT method, COALESCE(SUM(amount_kobo),0) AS repaid
-    FROM debt_payments WHERE created_at >= ? AND created_at <= ? GROUP BY method`,
-    [fromIso, toIso],
-  );
+  // Debt repayments carry no branch attribution (debts are customer-level), so a confined
+  // report omits them entirely rather than leaking other branches' collections.
+  const debtRows = scope
+    ? []
+    : await db.all<{ method: PaymentMethod; repaid: number }>(
+        `SELECT method, COALESCE(SUM(amount_kobo),0) AS repaid
+        FROM debt_payments WHERE created_at >= ? AND created_at <= ? GROUP BY method`,
+        [fromIso, toIso],
+      );
   const saleByMethod = { cash: 0, bank_transfer: 0, pos_terminal: 0 };
   let salesPayments = 0;
   let refundsPaid = 0;
@@ -330,7 +341,12 @@ async function expenseFinancials(
   };
 }
 
-async function cogsRows(db: SqlExecutor, fromIso: string, toIso: string): Promise<CogsRow[]> {
+async function cogsRows(
+  db: SqlExecutor,
+  fromIso: string,
+  toIso: string,
+  scope?: BranchScope,
+): Promise<CogsRow[]> {
   const sold = await db.all<{
     product_id: string;
     product_name: string;
@@ -348,9 +364,9 @@ async function cogsRows(db: SqlExecutor, fromIso: string, toIso: string): Promis
     JOIN sales s ON s.id = si.sale_id
     JOIN products p ON p.id = si.product_id
     JOIN units u ON u.id = p.base_unit_id
-    WHERE s.status != 'voided' AND s.created_at >= ? AND s.created_at <= ?
+    WHERE s.status != 'voided' AND s.created_at >= ? AND s.created_at <= ?${branchFilter(scope ?? null, 's.branch_id')}
     GROUP BY si.product_id, si.product_name_snapshot, u.symbol`,
-    [fromIso, toIso],
+    [fromIso, toIso, ...(scope ?? [])],
   );
   const refunded = await db.all<{
     product_id: string;
@@ -364,9 +380,10 @@ async function cogsRows(db: SqlExecutor, fromIso: string, toIso: string): Promis
       COALESCE(SUM(sri.cogs_reversed_kobo),0) AS cogs
     FROM sale_reversal_items sri
     JOIN sale_reversals sr ON sr.id = sri.reversal_id
-    WHERE sr.reversal_type = 'refund' AND sr.created_at >= ? AND sr.created_at <= ?
+    JOIN sales s ON s.id = sr.sale_id
+    WHERE sr.reversal_type = 'refund' AND sr.created_at >= ? AND sr.created_at <= ?${branchFilter(scope ?? null, 's.branch_id')}
     GROUP BY sri.product_id`,
-    [fromIso, toIso],
+    [fromIso, toIso, ...(scope ?? [])],
   );
   const refundByProduct = new Map(refunded.map((row) => [row.product_id, row]));
   const rows = sold.map((row) => {
@@ -407,6 +424,7 @@ async function salesTrend(
   period: FinancialReportPeriod,
   fromIso: string,
   toIso: string,
+  scope?: BranchScope,
 ) {
   const buckets = trendBuckets(from, to, period);
   const keyExpr = trendKeyExpression(period, 'created_at');
@@ -423,32 +441,36 @@ async function salesTrend(
       COALESCE(SUM(discount_total_kobo),0) AS discounts,
       COALESCE(SUM(total_kobo),0) AS total,
       COALESCE(SUM(cogs_kobo),0) AS cogs
-    FROM sales WHERE status != 'voided' AND created_at >= ? AND created_at <= ?
+    FROM sales WHERE status != 'voided' AND created_at >= ? AND created_at <= ?${branchFilter(scope ?? null)}
     GROUP BY key ORDER BY key`,
-    [fromIso, toIso],
+    [fromIso, toIso, ...(scope ?? [])],
   );
-  const refundKeyExpr = trendKeyExpression(period, 'created_at');
+  const refundKeyExpr = trendKeyExpression(period, 'sr.created_at');
   const refunds = await db.all<{ key: string; amount: number; cogs: number }>(
     `SELECT ${refundKeyExpr} AS key,
       COALESCE(SUM(total_reversed_kobo),0) AS amount,
       COALESCE(SUM(cogs_reversed_kobo),0) AS cogs
-    FROM sale_reversals WHERE reversal_type = 'refund' AND created_at >= ? AND created_at <= ?
+    FROM sale_reversals sr JOIN sales s ON s.id = sr.sale_id
+    WHERE sr.reversal_type = 'refund' AND sr.created_at >= ? AND sr.created_at <= ?${branchFilter(scope ?? null, 's.branch_id')}
     GROUP BY key ORDER BY key`,
-    [fromIso, toIso],
+    [fromIso, toIso, ...(scope ?? [])],
   );
   const saleMoney = await db.all<{ key: string; amount: number }>(
     `SELECT ${trendKeyExpression(period, 'created_at')} AS key,
       COALESCE(SUM(CASE WHEN payment_kind = 'sale_payment' THEN net_amount_kobo ELSE -net_amount_kobo END),0) AS amount
     FROM cash_events WHERE method IN ('cash','bank_transfer','pos_terminal')
-      AND created_at >= ? AND created_at <= ? GROUP BY key`,
-    [fromIso, toIso],
+      AND created_at >= ? AND created_at <= ?${branchFilter(scope ?? null)} GROUP BY key`,
+    [fromIso, toIso, ...(scope ?? [])],
   );
-  const debtMoney = await db.all<{ key: string; amount: number }>(
-    `SELECT ${trendKeyExpression(period, 'created_at')} AS key,
-      COALESCE(SUM(amount_kobo),0) AS amount
-    FROM debt_payments WHERE created_at >= ? AND created_at <= ? GROUP BY key`,
-    [fromIso, toIso],
-  );
+  // Debt repayments carry no branch attribution; a confined trend omits them.
+  const debtMoney = scope
+    ? []
+    : await db.all<{ key: string; amount: number }>(
+        `SELECT ${trendKeyExpression(period, 'created_at')} AS key,
+          COALESCE(SUM(amount_kobo),0) AS amount
+        FROM debt_payments WHERE created_at >= ? AND created_at <= ? GROUP BY key`,
+        [fromIso, toIso],
+      );
   const salesByKey = new Map(sales.map((row) => [row.key, row]));
   const refundsByKey = new Map(refunds.map((row) => [row.key, row]));
   const moneyByKey = new Map<string, number>();
@@ -547,8 +569,9 @@ async function cashMovement(
   db: SqlExecutor,
   from: string,
   to: string,
-  options: { salesOnly?: boolean } = {},
+  options: { salesOnly?: boolean; scope?: BranchScope } = {},
 ): Promise<CashMovementReport> {
+  const scope = options.scope;
   const fromIso = `${from}T00:00:00.000Z`;
   const toIso = `${to}T23:59:59.999Z`;
   const rows: CashMovementRow[] = [];
@@ -566,8 +589,8 @@ async function cashMovement(
       s.receipt_number, s.id AS sale_id
     FROM cash_events sp LEFT JOIN sales s ON s.id = sp.sale_id
     WHERE sp.method IN ('cash','bank_transfer','pos_terminal')
-      AND sp.created_at >= ? AND sp.created_at <= ?`,
-    [fromIso, toIso],
+      AND sp.created_at >= ? AND sp.created_at <= ?${branchFilter(scope ?? null, 'sp.branch_id')}`,
+    [fromIso, toIso, ...(scope ?? [])],
   );
   for (const row of salePayments) {
     const isInflow = row.payment_kind === 'sale_payment';
@@ -595,22 +618,26 @@ async function cashMovement(
       isCashDrawer: row.method === 'cash',
     });
   }
-  const debtPayments = await db.all<{
-    id: string;
-    created_at: string;
-    amount_kobo: number;
-    method: PaymentMethod;
-    reference: string | null;
-    receipt_number: string;
-    debt_id: string;
-    customer_name: string;
-  }>(
-    `SELECT dp.id, dp.created_at, dp.amount_kobo, dp.method, dp.reference, dp.receipt_number,
-      dp.debt_id, c.full_name AS customer_name
-    FROM debt_payments dp JOIN customers c ON c.id = dp.customer_id
-    WHERE dp.created_at >= ? AND dp.created_at <= ?`,
-    [fromIso, toIso],
-  );
+  // Debt repayments carry no branch attribution (debts are customer-level). A confined cash
+  // view omits them entirely rather than mixing in other branches' collections.
+  const debtPayments = scope
+    ? []
+    : await db.all<{
+        id: string;
+        created_at: string;
+        amount_kobo: number;
+        method: PaymentMethod;
+        reference: string | null;
+        receipt_number: string;
+        debt_id: string;
+        customer_name: string;
+      }>(
+        `SELECT dp.id, dp.created_at, dp.amount_kobo, dp.method, dp.reference, dp.receipt_number,
+          dp.debt_id, c.full_name AS customer_name
+        FROM debt_payments dp JOIN customers c ON c.id = dp.customer_id
+        WHERE dp.created_at >= ? AND dp.created_at <= ?`,
+        [fromIso, toIso],
+      );
   for (const row of debtPayments) {
     const amount = Number(row.amount_kobo);
     rows.push({
@@ -775,11 +802,12 @@ async function cashMovement(
 
 export async function buildFinancialReport(
   db: SqlExecutor,
-  query: { from?: string; to?: string; period?: FinancialReportPeriod },
+  query: { from?: string; to?: string; period?: FinancialReportPeriod; scope?: BranchScope },
 ): Promise<FinancialReport> {
   const { from, to } = reportWindow(query);
   const period = query.period ?? 'daily';
   const { fromIso, toIso } = dateRangeIso(from, to);
+  const scope = query.scope;
   const [
     sales,
     collections,
@@ -794,17 +822,17 @@ export async function buildFinancialReport(
     cash,
     expenseRows,
   ] = await Promise.all([
-    salesFinancials(db, fromIso, toIso),
-    collectionsFinancials(db, fromIso, toIso),
+    salesFinancials(db, fromIso, toIso, scope),
+    collectionsFinancials(db, fromIso, toIso, scope),
     purchaseFinancials(db, fromIso, toIso, from, to),
     expenseFinancials(db, from, to),
-    inventoryValuation(db),
-    cogsRows(db, fromIso, toIso),
-    salesTrend(db, from, to, period, fromIso, toIso),
+    inventoryValuation(db, scope),
+    cogsRows(db, fromIso, toIso, scope),
+    salesTrend(db, from, to, period, fromIso, toIso, scope),
     purchaseReportRows(db, fromIso, toIso),
     supplierPaymentReportRows(db, from, to),
     supplierBalanceSnapshot(db),
-    cashMovement(db, from, to),
+    cashMovement(db, from, to, { scope }),
     db.all<ExpenseRow>(
       `${expenseSelect}
       WHERE e.expense_date >= ? AND e.expense_date <= ?
@@ -850,7 +878,7 @@ export async function buildFinancialReport(
 
 export async function financialDashboard(
   db: SqlExecutor,
-  query: { from?: string; to?: string },
+  query: { from?: string; to?: string; scope?: BranchScope },
 ): Promise<FinancialDashboardSummary> {
   const report = await buildFinancialReport(db, query);
   return {
@@ -867,10 +895,10 @@ export async function financialDashboard(
 
 export async function cashRegisterSummary(
   db: SqlExecutor,
-  query: { from?: string; to?: string },
+  query: { from?: string; to?: string; scope?: BranchScope },
 ): Promise<CashRegisterSummary> {
   const { from, to } = reportWindow(query);
-  const cash = await cashMovement(db, from, to, { salesOnly: true });
+  const cash = await cashMovement(db, from, to, { salesOnly: true, scope: query.scope });
   return {
     from,
     to,
@@ -1108,7 +1136,7 @@ function exportRows(
 export async function exportFinancialReport(
   db: SqlExecutor,
   kind: FinancialReportKind,
-  query: { from?: string; to?: string; period?: FinancialReportPeriod },
+  query: { from?: string; to?: string; period?: FinancialReportPeriod; scope?: BranchScope },
 ): Promise<FinancialExport> {
   const report = await buildFinancialReport(db, query);
   const { headers, rows } = exportRows(report, kind);

@@ -20,6 +20,9 @@ import {
 } from '../services/sync';
 import {
   createBackup,
+  createCloudBackup,
+  createUsbBackup,
+  listBackupRuns,
   listBackups,
   prepareRestore,
   readBackupSettings,
@@ -45,6 +48,12 @@ const backupsettingsSchema = z.strictObject({
   automaticEnabled: z.boolean(),
   intervalHours: z.number().int().min(1).max(168),
   retentionCount: z.number().int().min(1).max(90),
+  // Phase 3 targets are optional so older clients keep saving settings unchanged.
+  cloudEnabled: z.boolean().optional(),
+  cloudUrl: z.string().trim().max(500).optional(),
+  cloudToken: z.string().trim().max(500).optional(),
+  cloudIntervalHours: z.number().int().min(1).max(168).optional(),
+  usbDirectory: z.string().trim().max(400).optional(),
 });
 
 const createBackupSchema = z.strictObject({
@@ -52,8 +61,23 @@ const createBackupSchema = z.strictObject({
   directory: z.string().trim().max(400).optional(),
 });
 
-const restoreSchema = z.strictObject({
-  fileName: z.string().trim().max(200).regex(BACKUP_FILE_PATTERN, 'Choose a MediMart backup file.'),
+const restoreSchema = z
+  .strictObject({
+    fileName: z.string().trim().max(200).optional(),
+    source: z.enum(['local', 'usb', 'cloud']).optional(),
+    directory: z.string().trim().max(400).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if ((value.source ?? 'local') !== 'cloud' && !value.fileName)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Choose a MediMart backup file.',
+        path: ['fileName'],
+      });
+  });
+
+const usbBackupSchema = z.strictObject({
+  directory: z.string().trim().max(400).optional(),
 });
 
 const meta = (req: Request) => ({
@@ -122,8 +146,14 @@ export function registerSyncRoutes(
 
   app.get('/api/backups', ...guard('settings.view'), async (req, res) => {
     const settings = await readBackupSettings(db);
+    // The cloud token never leaves the server — clients only learn whether one is saved.
+    const { cloudToken, ...safeSettings } = settings;
     const result = await listBackups(db, meta(req).auth, context.backupDirectory);
-    res.json({ ...result, settings, defaultDirectory: context.backupDirectory });
+    res.json({
+      ...result,
+      settings: { ...safeSettings, cloudTokenSet: Boolean(cloudToken) },
+      defaultDirectory: context.backupDirectory,
+    });
   });
 
   app.put('/api/backups/settings', ...guard('settings.manage'), async (req, res) => {
@@ -158,6 +188,41 @@ export function registerSyncRoutes(
     );
   });
 
+  /** Phase 3: the stable USB backup set — repeated runs update it in place. */
+  app.post('/api/backups/usb', ...guard('settings.manage'), async (req, res) => {
+    const input = usbBackupSchema.parse(req.body ?? {});
+    const { auth: who, requestId } = meta(req);
+    res.status(201).json(
+      await createUsbBackup({
+        db,
+        auth: who,
+        requestId,
+        directory: input.directory,
+        backupDirectory: context.backupDirectory,
+        databasePath: context.databasePath,
+      }),
+    );
+  });
+
+  /** Phase 3: upload the verified snapshot to the configured cloud address. */
+  app.post('/api/backups/cloud', ...guard('settings.manage'), async (req, res) => {
+    const { auth: who, requestId } = meta(req);
+    res.status(201).json(
+      await createCloudBackup({
+        db,
+        auth: who,
+        requestId,
+        backupDirectory: context.backupDirectory,
+        databasePath: context.databasePath,
+      }),
+    );
+  });
+
+  /** Phase 3: the run ledger — status, timing and errors for every backup attempt. */
+  app.get('/api/backups/runs', ...guard('settings.view'), async (req, res) => {
+    res.json({ runs: await listBackupRuns(db, meta(req).auth) });
+  });
+
   /** Verify a stored backup on demand: integrity, checksum and row counts. */
   app.get('/api/backups/:fileName/verify', ...guard('settings.view'), async (req, res) => {
     const fileName = z.string().regex(BACKUP_FILE_PATTERN).parse(req.params.fileName);
@@ -178,7 +243,8 @@ export function registerSyncRoutes(
    * on the next controlled restart. Nothing is overwritten while the API is running.
    */
   app.post('/api/backups/restore', ...guard('settings.manage'), async (req, res) => {
-    const { fileName } = restoreSchema.parse(req.body);
+    const input = restoreSchema.parse(req.body);
+    const source = input.source ?? 'local';
     const { auth: who, requestId } = meta(req);
     if (config.environment === 'production' && !config.managedDesktop)
       throw new ApiError(
@@ -186,18 +252,21 @@ export function registerSyncRoutes(
         'RESTORE_REQUIRES_STOP',
         'Stop the MediMart server, then restore the backup file from your backup folder.',
       );
-    res
-      .status(202)
-      .json(
-        await prepareRestore(
-          db,
-          who,
-          requestId,
-          fileName,
-          context.restoreRequestFile,
-          context.backupDirectory,
-        ),
-      );
+    res.status(202).json(
+      await prepareRestore(
+        db,
+        who,
+        requestId,
+        input.fileName ?? '',
+        context.restoreRequestFile,
+        context.backupDirectory,
+        {
+          source,
+          directory: input.directory,
+          databasePath: context.databasePath,
+        },
+      ),
+    );
   });
 
   void BACKUP_FILE_PATTERN;

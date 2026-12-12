@@ -24,6 +24,7 @@ import {
   unitInputSchema,
 } from '@medimart/shared';
 import { requireAuth, requirePermission } from '../middleware/security';
+import { readScope } from '../services/branch-access';
 import { ApiError } from '../errors';
 import { audit } from '../services/audit';
 import type { AuthService } from '../services/auth';
@@ -117,8 +118,8 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
   ];
 
   // --- Dashboard, alerts, settings, reconciliation -------------------------------
-  app.get('/api/inventory/dashboard', ...guard('inventory.view'), async (_req, res) => {
-    res.json(await inventoryDashboard(db, await expiryAlertDays(db)));
+  app.get('/api/inventory/dashboard', ...guard('inventory.view'), async (req, res) => {
+    res.json(await inventoryDashboard(db, await expiryAlertDays(db), readScope(req.auth!)));
   });
   app.get('/api/inventory/alerts', ...guard('inventory.view'), async (req, res) => {
     const days = await expiryAlertDays(db);
@@ -138,29 +139,31 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
     const input = inventorySettingsSchema.parse(req.body);
     res.json(await saveInventorySettings(db, req.auth!, req.requestId, input.expiryAlertDays));
   });
-  app.get(
-    '/api/inventory/reconciliation',
-    ...guard('inventory.reports.view'),
-    async (_req, res) => {
-      res.json(await reconciliation(db));
-    },
-  );
+  app.get('/api/inventory/reconciliation', ...guard('inventory.reports.view'), async (req, res) => {
+    res.json(await reconciliation(db, readScope(req.auth!)));
+  });
 
   // --- Products ------------------------------------------------------------------
   app.get('/api/products', ...guard('inventory.view'), async (req, res) => {
-    res.json(await listProducts(db, productListQuerySchema.parse(req.query)));
+    res.json(
+      await listProducts(db, {
+        ...productListQuerySchema.parse(req.query),
+        scope: readScope(req.auth!),
+      }),
+    );
   });
   app.get('/api/products/export', ...guard('inventory.view'), async (req, res) => {
     const { format, ...filter } = productExportQuerySchema.parse(req.query);
+    const scope = readScope(req.auth!);
     const stamp = new Date().toISOString().slice(0, 10);
     if (format === 'csv') {
-      const csv = await exportProductsCsv(db, filter);
+      const csv = await exportProductsCsv(db, { ...filter, scope });
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="medimart-products-${stamp}.csv"`);
       res.send(`\uFEFF${csv}`);
       return;
     }
-    const workbook = await exportProductsXlsx(db, filter);
+    const workbook = await exportProductsXlsx(db, { ...filter, scope });
     res.setHeader('Content-Type', XLSX_MIME);
     res.setHeader('Content-Disposition', `attachment; filename="medimart-products-${stamp}.xlsx"`);
     res.status(200).end(Buffer.from(workbook));
@@ -171,7 +174,9 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
     res.status(201).json(await createProduct(db, context, requestId, input));
   });
   app.get('/api/products/:id', ...guard('inventory.view'), async (req, res) => {
-    res.json(await getProductDetail(db, uuidSchema.parse(req.params.id)));
+    res.json(
+      await getProductDetail(db, uuidSchema.parse(req.params.id), undefined, readScope(req.auth!)),
+    );
   });
   app.put('/api/products/:id', ...guard('products.edit'), async (req, res) => {
     const input = productInputSchema.parse(req.body);
@@ -325,10 +330,15 @@ export function registerInventoryRoutes(app: Express, db: Database, auth: AuthSe
 
   // --- Stock ledger ---------------------------------------------------------------
   app.get('/api/stock/movements', ...guard('stock.view'), async (req, res) => {
-    res.json(await listMovements(db, movementListQuerySchema.parse(req.query)));
+    res.json(
+      await listMovements(db, {
+        ...movementListQuerySchema.parse(req.query),
+        scope: readScope(req.auth!),
+      }),
+    );
   });
   app.get('/api/stock/movements/:id', ...guard('stock.view'), async (req, res) => {
-    res.json(await getMovement(db, uuidSchema.parse(req.params.id)));
+    res.json(await getMovement(db, uuidSchema.parse(req.params.id), readScope(req.auth!)));
   });
   app.post('/api/stock/receive', ...guard('stock.receive'), async (req, res) => {
     const input = stockReceiveSchema.parse(req.body);

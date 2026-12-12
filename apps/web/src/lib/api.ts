@@ -12,9 +12,14 @@ export class ApiClientError extends Error {
 }
 export class ApiClient {
   private csrfToken: string | undefined;
+  /** Phase 3: the branch this session is working in, sent as `X-MediMart-Branch`. */
+  private activeBranchId: string | null = null;
   constructor(private readonly runtime: Runtime) {}
   setSession(session: SessionResponse | null) {
     this.csrfToken = session?.csrfToken;
+  }
+  setActiveBranch(branchId: string | null) {
+    this.activeBranchId = branchId;
   }
   async upload<T>(path: string, file: File, fields: Record<string, string>): Promise<T> {
     if (!path.startsWith('/api/')) throw new Error('API paths must be relative to /api/.');
@@ -28,6 +33,7 @@ export class ApiClient {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     if (this.csrfToken && !this.runtime.native) headers['X-CSRF-Token'] = this.csrfToken;
+    if (this.activeBranchId) headers['X-MediMart-Branch'] = this.activeBranchId;
     const form = new FormData();
     form.append('file', file, file.name);
     for (const [key, value] of Object.entries(fields)) form.append(key, value);
@@ -72,6 +78,7 @@ export class ApiClient {
     const token = await this.runtime.getToken();
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
+    if (this.activeBranchId) headers['X-MediMart-Branch'] = this.activeBranchId;
     let response: Response;
     try {
       response = await fetch(`${this.runtime.serverUrl}${path}`, {
@@ -116,6 +123,7 @@ export class ApiClient {
     if (token) headers.Authorization = `Bearer ${token}`;
     if (this.csrfToken && !this.runtime.native && method !== 'GET')
       headers['X-CSRF-Token'] = this.csrfToken;
+    if (this.activeBranchId) headers['X-MediMart-Branch'] = this.activeBranchId;
     let response: Response;
     try {
       response = await fetch(`${baseUrl}${path}`, {

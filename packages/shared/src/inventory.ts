@@ -80,6 +80,8 @@ export const stockMovementTypes = [
   'sale',
   'sale_void',
   'sale_return',
+  'transfer_out',
+  'transfer_in',
 ] as const;
 export type StockMovementType = (typeof stockMovementTypes)[number];
 export const stockMovementLabels: Record<StockMovementType, string> = {
@@ -93,6 +95,8 @@ export const stockMovementLabels: Record<StockMovementType, string> = {
   sale: 'Sale deduction',
   sale_void: 'Voided sale return',
   sale_return: 'Refunded sale return',
+  transfer_out: 'Transfer out (branch)',
+  transfer_in: 'Transfer in (branch)',
 };
 /** Movement types that only ever reduce stock. */
 export const decreaseMovementTypes = [
@@ -100,6 +104,7 @@ export const decreaseMovementTypes = [
   'damaged',
   'expired',
   'sale',
+  'transfer_out',
 ] as const satisfies readonly StockMovementType[];
 export const adjustmentMovementTypes = [
   'adjustment_increase',
@@ -509,6 +514,9 @@ export type MovementSummary = {
   userId: string | null;
   userName: string | null;
   deviceId: string | null;
+  /** Branch this movement's balance proof belongs to; null only for pre-Phase-3 rows. */
+  branchId: string | null;
+  branchName: string | null;
   createdAt: string;
 };
 

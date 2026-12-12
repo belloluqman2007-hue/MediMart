@@ -7,6 +7,7 @@ import type {
   StockMovementType,
 } from '@medimart/shared';
 import { requireActiveContext, type AuthContext } from '../auth';
+import type { BranchScope } from '../branch-access';
 import { ApiError } from '../../errors';
 import { stockCostValueSql } from './valuation';
 
@@ -63,6 +64,8 @@ export type MovementRow = {
   user_id: string | null;
   user_name: string | null;
   device_id: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
   created_at: string;
 };
 
@@ -140,33 +143,73 @@ export function mapMovement(row: MovementRow): MovementSummary {
     userId: row.user_id,
     userName: row.user_name,
     deviceId: row.device_id,
+    branchId: row.branch_id,
+    branchName: row.branch_name,
     createdAt: row.created_at,
   };
 }
 
-export const productSelect = `
+const productSelectWith = (balanceJoin: string, stockValueExpr: string) => `
   SELECT p.*, c.name AS category_name, u.name AS base_unit_name, u.symbol AS base_unit_symbol,
     COALESCE(b.quantity, 0) AS stock_quantity,
-    CASE WHEN COALESCE(b.quantity, 0) > 0 THEN ${stockCostValueSql('p')} ELSE 0 END AS stock_value_cost_kobo,
+    CASE WHEN COALESCE(b.quantity, 0) > 0 THEN ${stockValueExpr} ELSE 0 END AS stock_value_cost_kobo,
     (SELECT COUNT(*) FROM product_batches pb WHERE pb.product_id = p.id AND pb.quantity_remaining > 0) AS batch_count,
     (SELECT MIN(pb.expiry_date) FROM product_batches pb WHERE pb.product_id = p.id AND pb.quantity_remaining > 0 AND pb.expiry_date IS NOT NULL) AS nearest_expiry_date,
     cu.full_name AS created_by_name
   FROM products p
   JOIN units u ON u.id = p.base_unit_id
   LEFT JOIN categories c ON c.id = p.category_id
-  LEFT JOIN stock_balances b ON b.product_id = p.id
+  ${balanceJoin}
   LEFT JOIN users cu ON cu.id = p.created_by`;
 
+/** Business-wide product projection: stock is the global balance (Phase 2 behaviour). */
+export const productSelect = productSelectWith(
+  'LEFT JOIN stock_balances b ON b.product_id = p.id',
+  stockCostValueSql('p'),
+);
+
+/**
+ * Confined product projection for a branch-scoped account: the balance comes from the caller's
+ * branch rows, and the cost-value column falls back to the catalogue cost price because batch
+ * acquisition costs are recorded business-wide, not per branch.
+ *
+ * The returned `values` bind the branch ids and MUST be spread before the WHERE-clause values.
+ */
+export function scopedProductSelect(scope: BranchScope | null | undefined): {
+  sql: string;
+  values: string[];
+} {
+  if (!scope) return { sql: productSelect, values: [] };
+  return {
+    sql: productSelectWith(
+      `LEFT JOIN branch_stock_balances b ON b.product_id = p.id AND b.branch_id IN (${scope
+        .map(() => '?')
+        .join(',')})`,
+      'COALESCE(b.quantity, 0) * p.purchase_cost_kobo',
+    ),
+    values: [...scope],
+  };
+}
+
 export const movementSelect = `
-  SELECT m.*, p.name AS product_name, b.batch_number, u.full_name AS user_name
+  SELECT m.*, p.name AS product_name, b.batch_number, u.full_name AS user_name, br.name AS branch_name
   FROM stock_movements m
   JOIN products p ON p.id = m.product_id
   LEFT JOIN product_batches b ON b.id = m.batch_id
-  LEFT JOIN users u ON u.id = m.user_id`;
+  LEFT JOIN users u ON u.id = m.user_id
+  LEFT JOIN branches br ON br.id = m.branch_id`;
 
-export async function loadProduct(tx: SqlExecutor, id: string): Promise<ProductRow> {
+export async function loadProduct(
+  tx: SqlExecutor,
+  id: string,
+  scope?: BranchScope,
+): Promise<ProductRow> {
+  const select = scopedProductSelect(scope);
   const row = (
-    await tx.all<ProductRow>(`${productSelect} WHERE p.id = ? AND p.deleted_at IS NULL`, [id])
+    await tx.all<ProductRow>(`${select.sql} WHERE p.id = ? AND p.deleted_at IS NULL`, [
+      ...select.values,
+      id,
+    ])
   )[0];
   if (!row) throw new ApiError(404, 'PRODUCT_NOT_FOUND', 'This product does not exist.');
   return row;

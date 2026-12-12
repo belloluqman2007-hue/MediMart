@@ -148,6 +148,20 @@ export const operationSchema = z
         'clinical_addenda',
         'product_import_run',
         'product_import_runs',
+        // Phase 3 branch topology, transfers and backup bookkeeping are server-managed
+        // infrastructure: a phone can never blind-write a branch or move stock by itself.
+        'branch',
+        'branches',
+        'branch_assignment',
+        'branch_assignments',
+        'branch_stock_balance',
+        'branch_stock_balances',
+        'stock_transfer',
+        'stock_transfers',
+        'stock_transfer_item',
+        'stock_transfer_items',
+        'backup_run',
+        'backup_runs',
       ].includes(op.entityType)
     ) {
       ctx.addIssue({

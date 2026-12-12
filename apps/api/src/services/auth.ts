@@ -25,6 +25,12 @@ export interface AuthContext {
   transport: 'cookie' | 'bearer';
   deviceId: string | null;
   expiresAt: string;
+  /**
+   * Branch selected for this request through the `X-MediMart-Branch` header (validated against
+   * the account's assignments), or null when no selection was made. Reads are confined to this
+   * branch when set; writes are recorded here.
+   */
+  activeBranchId: string | null;
 }
 export type RequestMeta = { requestId: string; userAgent: string };
 type UserRow = {
@@ -53,12 +59,20 @@ export async function getProfile(tx: SqlExecutor, id: string): Promise<UserProfi
     'SELECT DISTINCT p.code FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id JOIN user_roles ur ON ur.role_id = rp.role_id WHERE ur.user_id = ? ORDER BY p.code',
     [id],
   );
+  // Branch assignments confine this account to its own locations (Phase 3). An empty list means
+  // the account was never assigned and therefore acts across every branch. Inactive branches stay
+  // in the list on purpose: dropping them would silently turn a confined account unrestricted.
+  const branchIds = await tx.all<{ branch_id: string }>(
+    'SELECT branch_id FROM branch_assignments WHERE user_id = ? ORDER BY created_at, branch_id',
+    [id],
+  );
   return {
     id: row.id,
     fullName: row.full_name,
     email: row.email,
     roles: roles.map((r) => r.code),
     permissions: permissions.map((p) => p.code),
+    branchIds: branchIds.map((entry) => entry.branch_id),
   };
 }
 /** Recheck a session and live grants INSIDE a write transaction after expensive work. */
@@ -273,6 +287,11 @@ export class AuthService {
     if (outcome.error) throw outcome.error;
     return outcome.session!;
   }
+  /** True when a branch row exists. Used to validate an explicit branch selection. */
+  async branchExists(id: string): Promise<boolean> {
+    const rows = await this.db.all<{ id: string }>('SELECT id FROM branches WHERE id = ?', [id]);
+    return rows.length === 1;
+  }
   async authenticate(token: string, transport: 'cookie' | 'bearer'): Promise<AuthContext> {
     const now = new Date().toISOString();
     const row = (
@@ -299,6 +318,7 @@ export class AuthService {
       transport,
       deviceId: row.device_id,
       expiresAt: row.expires_at,
+      activeBranchId: null,
     };
   }
   async registerStaff(

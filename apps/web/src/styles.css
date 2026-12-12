@@ -335,6 +335,21 @@ p {
 .workspace-switcher:hover {
   background: var(--canvas);
 }
+/* Phase 3: branch selection for accounts confined to assigned branches. */
+.branch-switcher {
+  cursor: pointer;
+}
+.branch-switcher select {
+  margin-left: auto;
+  max-width: 48%;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: right;
+}
 .workspace-icon {
   width: 33px;
   height: 33px;
@@ -9127,6 +9142,9 @@ textarea:focus-visible {
 }
 .mm-card-ocean {
   border-top: 4px solid #1d4ed8 !important;
+}
+.mm-card-coral {
+  border-top: 4px solid #e11d48 !important;
 }
 .mm-card-teal {
   border-top: 4px solid #0f766e !important;

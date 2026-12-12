@@ -77,6 +77,12 @@ export const permissions = [
   'expenses.edit',
   'expenses.reverse',
   'reports.export',
+  // Phase 3 — branches, per-branch stock and controlled stock transfers.
+  'branches.view',
+  'branches.manage',
+  'stock.transfer.view',
+  'stock.transfer.create',
+  'stock.transfer.receive',
 ] as const;
 export type Permission = (typeof permissions)[number];
 /**
@@ -159,6 +165,11 @@ export const permissionDescriptions: Record<Permission, string> = {
   'expenses.edit': 'Edit a draft expense',
   'expenses.reverse': 'Reverse a recorded expense',
   'reports.export': 'Export financial reports as CSV',
+  'branches.view': 'See branches and their stock',
+  'branches.manage': 'Create and edit branches and assign staff to them',
+  'stock.transfer.view': 'See stock transfers between branches',
+  'stock.transfer.create': 'Send stock to another branch',
+  'stock.transfer.receive': 'Receive transferred stock into a branch',
 };
 export const roleCodes = [
   'owner',
@@ -234,6 +245,10 @@ export const rolePermissions: Record<RoleCode, readonly Permission[]> = {
     'expenses.edit',
     'expenses.reverse',
     'reports.export',
+    'branches.view',
+    'stock.transfer.view',
+    'stock.transfer.create',
+    'stock.transfer.receive',
   ],
   pharmacist: [
     ...basic,
@@ -260,6 +275,8 @@ export const rolePermissions: Record<RoleCode, readonly Permission[]> = {
     'prescriptions.dispense',
     'sync.view',
     'sync.manage',
+    'branches.view',
+    'stock.transfer.view',
   ],
   healthcare_professional: [
     ...basic,
@@ -316,6 +333,10 @@ export const rolePermissions: Record<RoleCode, readonly Permission[]> = {
     'minimart.view',
     'sync.view',
     'sync.manage',
+    'branches.view',
+    'stock.transfer.view',
+    'stock.transfer.create',
+    'stock.transfer.receive',
   ],
 };
 export function hasPermission(granted: readonly string[], permission: Permission): boolean {

@@ -12,6 +12,9 @@ export interface AppContextValue {
   connection: ConnectionStatus;
   bootstrap: BootstrapStatus | null;
   session: SessionResponse | null;
+  /** Phase 3: the branch this session works in, or null for business-wide accounts. */
+  activeBranchId: string | null;
+  setActiveBranch(branchId: string | null): void;
   refresh(): Promise<void>;
   signIn(input: z.infer<typeof loginSchema>): Promise<void>;
   registerOwner(input: z.infer<typeof ownerRegistrationSchema>): Promise<void>;

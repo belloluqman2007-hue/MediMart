@@ -305,6 +305,43 @@ export type BackupSummary = {
   note: string | null;
 };
 
+export type BackupTarget = 'local' | 'cloud' | 'usb';
+
+/**
+ * One backup attempt against one destination. Failed attempts keep their error so the operator
+ * can see what went wrong and when, instead of a silent gap in the backup history.
+ */
+export type BackupRunSummary = {
+  id: string;
+  target: BackupTarget;
+  kind: 'manual' | 'automatic';
+  status: 'completed' | 'failed';
+  fileName: string | null;
+  sizeBytes: number | null;
+  checksum: string | null;
+  verified: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+};
+
+/** Backup settings as the UI receives them. The cloud token itself is never returned. */
+export type BackupSettingsView = {
+  directory: string;
+  automaticEnabled: boolean;
+  intervalHours: number;
+  retentionCount: number;
+  lastRunAt: string | null;
+  cloudEnabled: boolean;
+  cloudUrl: string | null;
+  cloudTokenSet: boolean;
+  cloudIntervalHours: number;
+  cloudLastRunAt: string | null;
+  usbDirectory: string | null;
+  usbLastRunAt: string | null;
+};
+
 export type BackupVerification = {
   fileName: string;
   checksum: string;

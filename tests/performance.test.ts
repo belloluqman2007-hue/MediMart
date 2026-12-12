@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { migrate, migrations, type Database } from '@medimart/database';
+import { DEFAULT_BRANCH_ID, migrate, migrations, type Database } from '@medimart/database';
 import { openNodeDatabase } from '@medimart/database/node';
 import type { SessionResponse } from '@medimart/shared';
 import { createApp } from '../apps/api/src/app';
@@ -119,6 +119,12 @@ describe.skipIf(process.platform === 'win32')(
             await tx.run('INSERT INTO stock_balances (product_id,quantity) VALUES (?,100)', [
               productId,
             ]);
+            // Phase 3: the branch balance mirrors the global one for seeded stock, keeping the
+            // `sum(branch) == global` invariant that sales and transfers rely on.
+            await tx.run(
+              'INSERT INTO branch_stock_balances (branch_id,product_id,quantity) VALUES (?,?,100)',
+              [DEFAULT_BRANCH_ID, productId],
+            );
           }
         });
       });

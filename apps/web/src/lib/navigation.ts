@@ -1,4 +1,5 @@
 import {
+  Building2,
   LayoutDashboard,
   ShoppingBag,
   Pill,
@@ -198,6 +199,14 @@ export const navigation: NavigationItem[] = [
     permission: 'sync.view',
     group: 'Administration',
     description: 'A local-first foundation for connected devices.',
+  },
+  {
+    path: '/branches',
+    label: 'Branches',
+    icon: Building2,
+    permission: 'branches.view',
+    group: 'Administration',
+    description: 'Locations, staff and stock transfers.',
   },
   {
     path: '/settings',

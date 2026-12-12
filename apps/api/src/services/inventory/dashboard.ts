@@ -1,28 +1,48 @@
 import type { SqlExecutor } from '@medimart/database';
 import type { InventoryDashboard } from '@medimart/shared';
+import type { BranchScope } from '../branch-access';
 import {
   mapMovement,
   mapProduct,
   movementSelect,
-  productSelect,
+  scopedProductSelect,
   todayIso,
   type MovementRow,
   type ProductRow,
 } from './common';
 import { stockValuationTotals } from './valuation';
 
+const balanceJoinSql = (scope: BranchScope | null | undefined) =>
+  scope
+    ? `LEFT JOIN branch_stock_balances b ON b.product_id=p.id AND b.branch_id IN (${scope
+        .map(() => '?')
+        .join(',')})`
+    : 'LEFT JOIN stock_balances b ON b.product_id=p.id';
+
+/**
+ * The inventory dashboard. `scope` confines every stock and sales figure to the caller's
+ * branches: balances come from `branch_stock_balances`, sales from `sales.branch_id`, and the
+ * movement feed from `stock_movements.branch_id`. Batch expiry counters stay business-wide
+ * because batches are shared across locations.
+ */
 export async function inventoryDashboard(
   db: SqlExecutor,
   expiryDays: number,
+  scope?: BranchScope,
 ): Promise<InventoryDashboard> {
   const today = todayIso();
   const cutoff = new Date(`${today}T00:00:00.000Z`);
   cutoff.setUTCDate(cutoff.getUTCDate() + expiryDays);
   const alertCutoff = cutoff.toISOString().slice(0, 10);
+  const scopeValues = scope ?? [];
+  const salesBranchFilter = scope ? ` AND s.branch_id IN (${scope.map(() => '?').join(',')})` : '';
+  const movementBranchFilter = scope
+    ? ` AND m.branch_id IN (${scope.map(() => '?').join(',')})`
+    : '';
 
-  // Stock quantity, cost value and retail value all come from the shared, batch-aware valuation
+  // Stock quantity, cost value and retail value all come from the shared valuation
   // (`services/inventory/valuation.ts`) so the dashboard cannot drift from the financial reports.
-  const valuation = await stockValuationTotals(db);
+  const valuation = await stockValuationTotals(db, scope);
   const totals = (
     await db.all<{
       active_products: number;
@@ -34,6 +54,7 @@ export async function inventoryDashboard(
     )
   )[0]!;
 
+  const balanceJoin = balanceJoinSql(scope);
   const counts = (
     await db.all<{
       low_stock: number;
@@ -46,10 +67,10 @@ export async function inventoryDashboard(
       categories: number;
     }>(
       `SELECT
-        (SELECT COUNT(*) FROM products p LEFT JOIN stock_balances b ON b.product_id=p.id
+        (SELECT COUNT(*) FROM products p ${balanceJoin}
           WHERE p.deleted_at IS NULL AND p.status='active' AND p.reorder_level > 0
           AND COALESCE(b.quantity,0) > 0 AND COALESCE(b.quantity,0) <= p.reorder_level) AS low_stock,
-        (SELECT COUNT(*) FROM products p LEFT JOIN stock_balances b ON b.product_id=p.id
+        (SELECT COUNT(*) FROM products p ${balanceJoin}
           WHERE p.deleted_at IS NULL AND p.status='active' AND COALESCE(b.quantity,0) = 0) AS out_of_stock,
         (SELECT COUNT(*) FROM product_batches
           WHERE quantity_remaining > 0 AND expiry_date IS NOT NULL AND expiry_date < ?) AS expired_batches,
@@ -61,15 +82,18 @@ export async function inventoryDashboard(
           WHERE quantity_remaining > 0 AND expiry_date IS NOT NULL AND expiry_date >= ? AND expiry_date <= ?) AS near_expiry_units,
         (SELECT COUNT(*) FROM suppliers WHERE deleted_at IS NULL AND status='active') AS suppliers,
         (SELECT COUNT(*) FROM categories) AS categories`,
-      [today, today, today, alertCutoff, today, alertCutoff],
+      [...scopeValues, ...scopeValues, today, today, today, alertCutoff, today, alertCutoff],
     )
   )[0]!;
 
   const movements = await db.all<MovementRow>(
-    `${movementSelect} ORDER BY m.created_at DESC, m.id DESC LIMIT 8`,
+    `${movementSelect} WHERE 1=1${movementBranchFilter} ORDER BY m.created_at DESC, m.id DESC LIMIT 8`,
+    scopeValues,
   );
+  const productSelectScoped = scopedProductSelect(scope);
   const products = await db.all<ProductRow>(
-    `${productSelect} WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC, p.id DESC LIMIT 5`,
+    `${productSelectScoped.sql} WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC, p.id DESC LIMIT 5`,
+    productSelectScoped.values,
   );
   const bestSelling = await db.all<{
     id: string;
@@ -84,9 +108,10 @@ export async function inventoryDashboard(
      FROM sale_items si JOIN sales s ON s.id=si.sale_id
      JOIN products p ON p.id=si.product_id JOIN units u ON u.id=p.base_unit_id
      WHERE p.deleted_at IS NULL AND s.status IN ('completed','partially_refunded')
-       AND s.created_at >= datetime('now','-30 days')
+       AND s.created_at >= datetime('now','-30 days')${salesBranchFilter}
      GROUP BY p.id,p.name,u.symbol
      ORDER BY sold_base_quantity DESC,p.name ASC LIMIT 5`,
+    scopeValues,
   );
   const slowMoving = await db.all<{
     id: string;
@@ -99,13 +124,14 @@ export async function inventoryDashboard(
        COALESCE(SUM(CASE WHEN s.id IS NOT NULL
          THEN si.base_quantity-si.quantity_refunded_base ELSE 0 END),0) AS sold_base_quantity
      FROM products p JOIN units u ON u.id=p.base_unit_id
-     JOIN stock_balances b ON b.product_id=p.id
+     ${balanceJoin}
      LEFT JOIN sale_items si ON si.product_id=p.id
      LEFT JOIN sales s ON s.id=si.sale_id AND s.status IN ('completed','partially_refunded')
-       AND s.created_at >= datetime('now','-30 days')
+       AND s.created_at >= datetime('now','-30 days')${salesBranchFilter}
      WHERE p.deleted_at IS NULL AND p.status='active' AND b.quantity>0
      GROUP BY p.id,p.name,u.symbol,b.quantity
      ORDER BY sold_base_quantity ASC,p.name ASC LIMIT 5`,
+    [...scopeValues, ...scopeValues],
   );
 
   const lowStock = await db.all<{
@@ -116,10 +142,11 @@ export async function inventoryDashboard(
     base_unit_symbol: string;
   }>(
     `SELECT p.id, p.name, COALESCE(b.quantity,0) AS stock_quantity, p.reorder_level, u.symbol AS base_unit_symbol
-    FROM products p JOIN units u ON u.id=p.base_unit_id LEFT JOIN stock_balances b ON b.product_id=p.id
+    FROM products p JOIN units u ON u.id=p.base_unit_id ${balanceJoin}
     WHERE p.deleted_at IS NULL AND p.status='active' AND p.reorder_level > 0
     AND COALESCE(b.quantity,0) <= p.reorder_level
     ORDER BY COALESCE(b.quantity,0) ASC, p.name ASC LIMIT 6`,
+    scopeValues,
   );
 
   return {

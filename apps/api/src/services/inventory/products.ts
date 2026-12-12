@@ -7,6 +7,7 @@ import type {
   UnitSummary,
 } from '@medimart/shared';
 import type { AuthContext } from '../auth';
+import type { BranchScope } from '../branch-access';
 import { ApiError } from '../../errors';
 import { audit } from '../audit';
 import {
@@ -18,7 +19,7 @@ import {
   mapProduct,
   movementSelect,
   paginate,
-  productSelect,
+  scopedProductSelect,
   todayIso,
   type MovementRow,
   type ProductRow,
@@ -37,6 +38,8 @@ type ListQuery = {
   order: 'asc' | 'desc';
   page: number;
   pageSize: number;
+  /** Branches the caller may see; null/undefined means unrestricted (business-wide stock). */
+  scope?: BranchScope;
 };
 
 const sortColumns: Record<string, string> = {
@@ -129,17 +132,24 @@ export async function listProducts(
     }
   }
   const clause = `WHERE ${where.join(' AND ')}`;
+  const scopeValues = query.scope ?? [];
+  const balanceJoin = query.scope
+    ? `LEFT JOIN branch_stock_balances b ON b.product_id = p.id AND b.branch_id IN (${query.scope
+        .map(() => '?')
+        .join(',')})`
+    : 'LEFT JOIN stock_balances b ON b.product_id = p.id';
   const total = (
     await db.all<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM products p LEFT JOIN stock_balances b ON b.product_id = p.id ${clause}`,
-      values,
+      `SELECT COUNT(*) AS count FROM products p ${balanceJoin} ${clause}`,
+      [...scopeValues, ...values],
     )
   )[0]!.count;
   const column = sortColumns[query.sort] ?? sortColumns.createdAt;
   const direction = query.order === 'asc' ? 'ASC' : 'DESC';
+  const select = scopedProductSelect(query.scope);
   const rows = await db.all<ProductRow>(
-    `${productSelect} ${clause} ORDER BY ${column} ${direction}, p.id ${direction} LIMIT ? OFFSET ?`,
-    [...values, query.pageSize, (query.page - 1) * query.pageSize],
+    `${select.sql} ${clause} ORDER BY ${column} ${direction}, p.id ${direction} LIMIT ? OFFSET ?`,
+    [...select.values, ...values, query.pageSize, (query.page - 1) * query.pageSize],
   );
   return paginate(
     rows.map((row) => mapProduct(row)),
@@ -175,13 +185,15 @@ export async function getProductDetail(
   db: SqlExecutor,
   id: string,
   alertDays?: number,
+  scope?: BranchScope,
 ): Promise<ProductDetail> {
-  const row = await loadProduct(db, id);
+  const row = await loadProduct(db, id, scope);
   const days = alertDays ?? (await expiryAlertDays(db));
   const batches = await listBatchesForProduct(db, id, days);
+  const movementFilter = scope ? ` AND m.branch_id IN (${scope.map(() => '?').join(',')})` : '';
   const movements = await db.all<MovementRow>(
-    `${movementSelect} WHERE m.product_id = ? ORDER BY m.created_at DESC, m.id DESC LIMIT 10`,
-    [id],
+    `${movementSelect} WHERE m.product_id = ?${movementFilter} ORDER BY m.created_at DESC, m.id DESC LIMIT 10`,
+    [...(scope ?? []), id],
   );
   return {
     ...mapProduct(row),
