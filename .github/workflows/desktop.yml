@@ -35,14 +35,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # `npm ci` compiles nothing here on purpose: better-sqlite3 13 and argon2 0.45 ship
-      # N-API prebuilds for win32-x64 inside their own packages, so no Visual Studio C++ workload
-      # and no network round-trip to a Node header host are needed. If a package ever loses its
-      # prebuild the failure is a real one and is reported, not hidden.
+      # better-sqlite3 includes its win32-x64 binary in the npm package, but has no explicit
+      # install script, so npm's implicit node-gyp rebuild compiles it anyway. Skip implicit
+      # lifecycle scripts, then explicitly rebuild argon2 to validate its bundled prebuild.
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-        env:
-          npm_config_loglevel: warn
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm rebuild argon2 --no-audit --no-fund
+          if (-not (Test-Path 'node_modules/better-sqlite3/prebuilds/win32-x64.node')) { throw 'Missing bundled better-sqlite3 win32-x64 prebuild' }
+          if (-not (Get-ChildItem 'node_modules/argon2/prebuilds/win32-x64/*.node' -ErrorAction SilentlyContinue)) { throw 'Missing bundled argon2 win32-x64 prebuild' }
+        shell: pwsh
 
       - name: Show the toolchain
         run: |
