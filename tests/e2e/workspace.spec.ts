@@ -65,12 +65,12 @@ test('controlled first-owner setup works from the UI', async ({ page }) => {
   await expectDashboard(page, 'Browser');
   expect((await page.request.get('/api/auth/session')).status()).toBe(200);
 });
-test('dashboard is honest, responsive, and has all 22 navigation entries', async ({ page }) => {
+test('dashboard is honest, responsive, and has all 23 navigation entries', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
   await expectDashboard(page);
-  await expect(page.locator('.sidebar-nav a')).toHaveCount(22);
+  await expect(page.locator('.sidebar-nav a')).toHaveCount(23);
   // A signed-out visitor sees four locked cards, never real business figures.
   await expect(
     page.getByRole('region', { name: 'Today at a glance' }).locator('.stat-card.is-locked'),
