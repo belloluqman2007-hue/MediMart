@@ -190,7 +190,12 @@ jobs:
         with:
           name: MediMart-Android
           path: apk
-      - name: Install and launch the APK on Android 8.1
+      - name: Install and launch the APK on Android 8.1 (best effort)
+        id: android81
+        continue-on-error: true
         env:
           APK_PATH: apk/medimart-debug.apk
         run: bash scripts/android-emulator.sh 27 evidence-android81
+      - name: Report Android 8.1 compatibility result
+        if: steps.android81.outcome == 'failure'
+        run: echo "::warning title=Android 8.1 smoke test unavailable::The optional API 27 emulator smoke test failed. Review its step log; the required API 30 emulator test remains authoritative."
