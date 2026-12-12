@@ -146,8 +146,15 @@ Android cloud backup and device transfer are disabled/excluded to prevent copyin
 | `power_events`     | Append-only journal of unclean startups, integrity checks and battery-low notices; `UPDATE`/`DELETE` refused by trigger                                                                     |
 
 `products.barcode` remains the authoritative scan code for the POS; the additional assignments
-supplement it. `product_barcodes` rows are mirrored from the catalogue by an `AFTER INSERT` and an
-`AFTER UPDATE OF barcode` trigger, so the two can never disagree. All Phase 4 tables are `STRICT`.
+supplement it. `product_barcodes` rows are mirrored from the catalogue by an `AFTER INSERT` and two
+`AFTER UPDATE OF barcode` triggers, so the two can never disagree. Those two triggers have
+**disjoint `WHEN` conditions** (code present vs. cleared) instead of one trigger with two statements,
+because Android's `SQLiteDatabase.execSQL` — and therefore the Capacitor bridge the APK uses —
+compiles and runs only the **first** statement in a string. A multi-statement trigger body creates
+successfully under Node and then fails on a device with `incomplete input ... while compiling:
+CREATE TRIGGER`. Every trigger in this schema has a single-statement body, and
+`tests/database.test.ts` now pins that rule for the whole migration plan. All Phase 4 tables are
+`STRICT`.
 
 ### Power-loss behaviour
 

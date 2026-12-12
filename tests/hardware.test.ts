@@ -188,6 +188,45 @@ describe('Phase 4: upgrade path', () => {
   });
 });
 
+describe('Phase 4: catalogue triggers', () => {
+  it('mirrors a catalogue code through insert, recode, clear and re-set', async () => {
+    // The Phase 4 triggers are split into two disjoint single-statement triggers (see the migration
+    // comment), so their combined behaviour is worth pinning: exactly one primary row that always
+    // equals products.barcode, and no leftovers when the code is cleared.
+    const local = openNodeDatabase(':memory:');
+    try {
+      await migrate(local);
+      const unit = (await local.all<{ id: string }>('SELECT id FROM units LIMIT 1'))[0]!.id;
+      const now = new Date().toISOString();
+      const id = crypto.randomUUID();
+      await local.run(
+        `INSERT INTO products (id,name,barcode,product_type,purchase_cost_kobo,selling_price_kobo,
+          reorder_level,base_unit_id,is_expiry_tracked,status,created_at,updated_at)
+         VALUES (?,?,?,'general',100,200,1,?,'0','active',?,?)`,
+        [id, 'Paracetamol tablets', '8901234567890', unit, now, now],
+      );
+      const primaries = () =>
+        local.all<{ code: string; is_primary: number; symbology: string }>(
+          'SELECT code,is_primary,symbology FROM product_barcodes WHERE product_id=?',
+          [id],
+        );
+      expect(await primaries()).toEqual([
+        { code: '8901234567890', is_primary: 1, symbology: 'ean13' },
+      ]);
+      await local.run('UPDATE products SET barcode=? WHERE id=?', ['036000291452', id]);
+      expect(await primaries()).toEqual([
+        { code: '036000291452', is_primary: 1, symbology: 'upca' },
+      ]);
+      await local.run('UPDATE products SET barcode=NULL WHERE id=?', [id]);
+      expect(await primaries()).toEqual([]);
+      await local.run('UPDATE products SET barcode=? WHERE id=?', ['PCM-1', id]);
+      expect(await primaries()).toEqual([{ code: 'PCM-1', is_primary: 1, symbology: 'code128' }]);
+    } finally {
+      await local.close();
+    }
+  });
+});
+
 describe('Phase 4: barcode standards', () => {
   it('accepts valid EAN-13, UPC-A and EAN-8 and rejects a bad check digit', () => {
     // The shared helper builds a well-formed 13-digit internal EAN-13.

@@ -189,7 +189,12 @@ journal is for.
 - a backfill of the existing catalogue into `product_barcodes` (primary code only);
 - append-only triggers on `print_jobs`, `cctv_access_logs` and `power_events`, an immutability
   trigger on `product_barcodes`, and triggers keeping the primary assignment in step with
-  `products.barcode`;
+  `products.barcode`. Significantly, the mirroring is **two single-statement triggers with disjoint
+  `WHEN` conditions**, not one trigger with two statements: Android's `execSQL` runs only the first
+  statement of a string, so a multi-statement body silently works on Node and fails on a phone. The
+  first attempt of this migration shipped exactly that bug, the Android CI job caught it on an
+  emulator, and `tests/database.test.ts` now asserts that no trigger in the whole plan has a
+  multi-statement body;
 - seven capabilities with fixed ids, granted through `INSERT OR IGNORE` so nothing is re-granted or
   escalated on an existing database.
 
@@ -207,7 +212,7 @@ the schema version is 19.
 | `tests/database.test.ts`      | Updated table inventory (72) and the extended outbox exclusion list                                                                                                                                                                                                                                                                                        |
 | `tests/e2e/workspace.spec.ts` | 24 navigation entries; all 22 browser journeys still pass                                                                                                                                                                                                                                                                                                  |
 
-Full results: **234 unit/integration tests in 17 files**, **22 Playwright journeys**, `typecheck`,
+Full results: **237 unit/integration tests in 17 files**, **24 Playwright journeys**, `typecheck`,
 `eslint`, `prettier --check`, both builds, and the compiled-server production smoke test.
 
 ---
@@ -224,3 +229,5 @@ Full results: **234 unit/integration tests in 17 files**, **22 Playwright journe
 - No physical scanner, thermal printer, second monitor, DVR or inverter was available in this
   environment. The integrations were tested through their software contracts and browser journeys,
   not against hardware.
+- The Android emulator job does exercise the migration on a real SQLite build; that is how the
+  multi-statement trigger bug above was found and fixed.

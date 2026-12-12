@@ -158,9 +158,25 @@ export const phase4Migrations: readonly Migration[] = [
        * label generator and the catalogue can never disagree about which code is the product's
        * own, and a product can never hold two "primary" codes.
        */
-      `CREATE TRIGGER product_barcodes_follow_catalogue AFTER UPDATE OF barcode ON products BEGIN
-         DELETE FROM product_barcodes WHERE product_id = NEW.id AND is_primary = 1;
-         INSERT INTO product_barcodes (id,product_id,code,symbology,source,is_primary)
+      /**
+       * Keep the primary assignment in step with the catalogue column the POS already scans.
+       * `products.barcode` stays authoritative for the POS lookup; these triggers mean the Phase 4
+       * label generator and the catalogue can never disagree about which code is the product's
+       * own, and a product can never hold two "primary" codes.
+       *
+       * Two triggers with **disjoint** `WHERE` clauses rather than one trigger with two statements:
+       * Android's SQLite bridge truncates a trigger body at its first internal `;`, so a
+       * multi-statement body breaks the app on a device while passing on Node. Every trigger in
+       * this schema therefore has a single-statement body, and because the conditions below are
+       * mutually exclusive, the order in which SQLite fires them cannot matter.
+       *
+       * `INSERT OR REPLACE` resolves the one-primary-per-product partial unique index by removing
+       * the previous primary row, which is a delete, never an update of an immutable assignment.
+       */
+      `CREATE TRIGGER product_barcodes_follow_catalogue_recode AFTER UPDATE OF barcode ON products
+        WHEN NEW.barcode IS NOT NULL AND length(trim(NEW.barcode)) BETWEEN 1 AND 64
+       BEGIN
+         INSERT OR REPLACE INTO product_barcodes (id,product_id,code,symbology,source,is_primary)
          SELECT lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' ||
                 substr(lower(hex(randomblob(2))),2) || '-' ||
                 substr('89ab',abs(random()) % 4 + 1,1) ||
@@ -172,8 +188,13 @@ export const phase4Migrations: readonly Migration[] = [
                   WHEN length(NEW.barcode) = 8  AND NEW.barcode NOT GLOB '*[^0-9]*' THEN 'ean8'
                   ELSE 'code128'
                 END,
-                'internal', 1
-         WHERE NEW.barcode IS NOT NULL AND length(trim(NEW.barcode)) BETWEEN 1 AND 64;
+                'internal', 1;
+       END`,
+      // Clearing the catalogue code must clear the primary assignment with it.
+      `CREATE TRIGGER product_barcodes_follow_catalogue_clear AFTER UPDATE OF barcode ON products
+        WHEN NEW.barcode IS NULL OR length(trim(NEW.barcode)) NOT BETWEEN 1 AND 64
+       BEGIN
+         DELETE FROM product_barcodes WHERE product_id = NEW.id AND is_primary = 1;
        END`,
       `CREATE TRIGGER product_barcodes_follow_insert AFTER INSERT ON products BEGIN
          INSERT OR IGNORE INTO product_barcodes (id,product_id,code,symbology,source,is_primary)
