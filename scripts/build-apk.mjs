@@ -38,7 +38,9 @@ function require(command, hint) {
 const androidHome =
   process.env.ANDROID_HOME ||
   process.env.ANDROID_SDK_ROOT ||
-  join(process.env.HOME ?? '', 'Android/Sdk');
+  (isWindows
+    ? join(process.env.LOCALAPPDATA ?? process.env.USERPROFILE ?? '', 'Android', 'Sdk')
+    : join(process.env.HOME ?? '', 'Android', 'Sdk'));
 process.env.ANDROID_HOME ??= androidHome;
 process.env.ANDROID_SDK_ROOT ??= androidHome;
 
@@ -64,11 +66,21 @@ runNpm(['run', profile === 'debug' ? 'android:sync:dev' : 'android:sync'], { cwd
 
 console.log('2/4 Running Gradle…');
 const tasks = profile === 'debug' ? ['assembleDebug'] : ['assembleRelease'];
-execFileSync(gradle, ['--no-daemon', ...tasks], {
-  cwd: join(root, 'apps', 'web', 'android'),
-  stdio: 'inherit',
-  env: process.env,
-});
+// Node does not launch Windows .bat files directly via execFileSync (EINVAL). Invoke the
+// checked-in wrapper through cmd.exe on Windows; arguments here are fixed build flags only.
+if (isWindows) {
+  execFileSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', gradle, '--no-daemon', ...tasks], {
+    cwd: join(root, 'apps', 'web', 'android'),
+    stdio: 'inherit',
+    env: process.env,
+  });
+} else {
+  execFileSync(gradle, ['--no-daemon', ...tasks], {
+    cwd: join(root, 'apps', 'web', 'android'),
+    stdio: 'inherit',
+    env: process.env,
+  });
+}
 
 const output = join(
   root,
