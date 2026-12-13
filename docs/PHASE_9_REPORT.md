@@ -127,3 +127,25 @@ flows are untouched:
 2. Connect the shop Google account in **Backup & Sync → Google Drive**, run **Backup now**, and
    confirm the file appears in `MediMart Backups`.
 3. Rebuild the phone and desktop packages with your normal CI so they carry the new splash and icons.
+
+## 7. Follow-up fix — "the window failed"
+
+The first delivery had a real defect on Windows, reported after merge:
+
+1. **The packaged app dropped its Drive configuration.** `main.mjs` builds an explicit environment for
+   the API child process; none of the four Google variables were copied into it, so a correctly set
+   machine environment was invisible and the card reported "no redirect URI set". They are now
+   forwarded from the user/machine environment first and `medimart.env` second (`driveEnv()`).
+2. **Connect could never finish where it was started.** The shell hands any non-loopback URL to the
+   system browser, and that browser has no session cookie, so the callback answered `signin` after a
+   successful Google approval. The flow now issues a single-use, SHA-256-stored **handoff ticket**,
+   redeemed by a session-less callback against the operator who started it (re-checked for
+   `settings.manage` at redemption). The window polls and reports the result itself.
+3. A latent bug the new tests exposed: `requireAuth` is an async handler that **throws** instead of
+   reporting through `next`, so a nested `try/catch` around it produced an unhandled rejection and a
+   request that never settled. The callback now awaits its verdict explicitly (`sessionEstablished`).
+
+Verified after the fix: **249/249 tests** (drive 12/12, including a session-less callback, a callback
+with no ticket, a guessed ticket, and a replay) plus a real-browser end-to-end run in which the
+consent page finished in a context with **zero cookies** and the app window flipped to Connected on
+its own. Also re-verified: `tsc`, `eslint`, `prettier`, API/web build, production smoke check.

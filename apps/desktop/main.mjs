@@ -52,6 +52,24 @@ function readEnvValue(key) {
   }
 }
 
+/**
+ * The Google Drive settings the API needs, read from the machine/user environment first (so an
+ * administrator can configure them once for every install) and from medimart.env second.
+ */
+function driveEnv() {
+  const keys = [
+    'GOOGLE_DRIVE_CLIENT_ID',
+    'GOOGLE_DRIVE_CLIENT_SECRET',
+    'GOOGLE_DRIVE_REDIRECT_URI',
+    'MEDIMART_CREDENTIAL_KEY',
+  ];
+  return Object.fromEntries(
+    keys
+      .map((key) => [key, process.env[key] || readEnvValue(key) || ''])
+      .filter(([, value]) => value),
+  );
+}
+
 const PORT = Number(process.env.MEDIMART_DESKTOP_PORT || readEnvValue('API_PORT') || 4780);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 /** Capacitor `androidScheme: 'https'` makes the phone's WebView origin "https://localhost". */
@@ -212,6 +230,11 @@ function startServer() {
         ALLOWED_ORIGINS: `${ORIGIN},${ANDROID_ORIGIN}`,
         DESKTOP_ALLOWED_ORIGINS: `${ORIGIN},${ANDROID_ORIGIN}`,
         SESSION_HOURS: '12',
+        // Google Drive backup configuration. The packaged app builds a narrow, explicit environment
+        // for the API child process, so anything set at machine/user scope (or in medimart.env) is
+        // dropped unless it is copied here deliberately. Without these, the owner could create an
+        // OAuth client, authorize at Google, and still be told the redirect URI was never set.
+        ...driveEnv(),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,

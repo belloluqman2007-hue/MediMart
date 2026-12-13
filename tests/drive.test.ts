@@ -131,11 +131,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     );
     fake.tokenRequests.push(params);
     if (params.grant_type === 'authorization_code') {
-      if (
-        params.code !== 'good-code' ||
-        params.redirect_uri !== redirectUri ||
-        !params.code_verifier
-      )
+      // Google matches a redirect URI by scheme/host/port/path; extra query parameters (the
+      // single-use handoff ticket) are allowed. A test that expected the bare URI would hide the
+      // very bug this guards against, so the check mirrors Google's rule.
+      const redirectMatches =
+        params.redirect_uri === redirectUri ||
+        (params.redirect_uri?.startsWith(`${redirectUri}?t=`) ?? false);
+      if (params.code !== 'good-code' || !redirectMatches || !params.code_verifier)
         return json(res, 400, {
           error: 'invalid_grant',
           error_description: 'Bad code or verifier',
@@ -376,12 +378,17 @@ async function connectWithPkce() {
   expect(start.status, JSON.stringify(start.body)).toBe(200);
   expect(start.body.configured).toBe(true);
   const url = new URL(start.body.url);
-  expect(url.searchParams.get('redirect_uri')).toBe(redirectUri);
+  // The registered address is the configured one; the ticket rides as an opaque parameter.
+  const handoff = url.searchParams.get('redirect_uri')!;
+  expect(handoff.startsWith(`${redirectUri}?t=`)).toBe(true);
   expect(url.searchParams.get('code_challenge_method')).toBe('S256');
   const state = url.searchParams.get('state')!;
   const challenge = url.searchParams.get('code_challenge')!;
+  const ticket = new URL(handoff).searchParams.get('t')!;
   const callback = await owner
-    .get(`/api/backups/drive/callback?code=good-code&state=${encodeURIComponent(state)}`)
+    .get(
+      `/api/backups/drive/callback?code=good-code&state=${encodeURIComponent(state)}&t=${encodeURIComponent(ticket)}`,
+    )
     .set('Origin', origin)
     .redirects(0);
   expect(callback.status).toBe(302);
@@ -407,6 +414,85 @@ describe('Google Drive backup', () => {
     expect(status.body.folderName).toBe('MediMart Backups');
     expect(status.body.configured).toBe(true);
     expect(JSON.stringify(status.body)).not.toMatch(/access_token|refresh_token|client_secret/i);
+  });
+
+  it('completes the callback in a browser with no session, using the single-use handoff ticket', async () => {
+    // This is the Windows case: the desktop window hands Google's consent page to the system
+    // browser, which has no MediMart cookie. Before the ticket existed the callback answered
+    // `signin`, so the owner approved access and the app still said "not connected".
+    const before = fake.tokenRequests.length;
+    const start = await agent().post('/api/backups/drive/authorize');
+    const url = new URL(start.body.url);
+    const state = url.searchParams.get('state')!;
+    const ticket = new URL(url.searchParams.get('redirect_uri')!).searchParams.get('t')!;
+    expect(ticket.length).toBeGreaterThan(30);
+
+    // A brand-new agent: not signed in, no cookie, exactly like the system browser.
+    const anonymous = request.agent(app);
+    const callback = await anonymous
+      .get(
+        `/api/backups/drive/callback?code=good-code&state=${encodeURIComponent(state)}&t=${encodeURIComponent(ticket)}`,
+      )
+      .set('Origin', origin)
+      .redirects(0);
+    expect(callback.status).toBe(302);
+    expect(callback.headers.location).toContain('drive=connected');
+    expect(
+      fake.tokenRequests.slice(before).some((entry) => entry.grant_type === 'authorization_code'),
+    ).toBe(true);
+
+    const status = await agent().get('/api/backups/drive');
+    expect(status.body.status).toBe('connected');
+    // The account identity comes from Google's userinfo, not from the local sign-in.
+    expect(status.body.accountEmail).toBe('shop@example.com');
+
+    // Single use: replaying the same callback cannot connect again.
+    const replay = await request
+      .agent(app)
+      .get(
+        `/api/backups/drive/callback?code=good-code&state=${encodeURIComponent(state)}&t=${encodeURIComponent(ticket)}`,
+      )
+      .set('Origin', origin)
+      .redirects(0);
+    expect(replay.headers.location).toContain('drive=expired');
+  });
+
+  it("refuses a session-less callback with no ticket, or with another flow's ticket", async () => {
+    const start = await agent().post('/api/backups/drive/authorize');
+    const url = new URL(start.body.url);
+    const state = url.searchParams.get('state')!;
+    const ticket = new URL(url.searchParams.get('redirect_uri')!).searchParams.get('t')!;
+
+    // No ticket at all: no unauthenticated way to finish a flow.
+    const noTicket = await request
+      .agent(app)
+      .get(`/api/backups/drive/callback?code=good-code&state=${encodeURIComponent(state)}`)
+      .set('Origin', origin)
+      .redirects(0);
+    expect(noTicket.headers.location).toContain('drive=signin');
+
+    // A guessed ticket is rejected without consuming the real flow.
+    const wrong = await request
+      .agent(app)
+      .get(
+        `/api/backups/drive/callback?code=good-code&state=${encodeURIComponent(state)}&t=${'A'.repeat(43)}`,
+      )
+      .set('Origin', origin)
+      .redirects(0);
+    expect(wrong.headers.location).toContain('drive=failed');
+
+    const status = await agent().get('/api/backups/drive');
+    expect(status.body.status).toBe('disconnected');
+
+    // The genuine ticket still works, because the failed attempt did not burn the flow.
+    const real = await request
+      .agent(app)
+      .get(
+        `/api/backups/drive/callback?code=good-code&state=${encodeURIComponent(state)}&t=${encodeURIComponent(ticket)}`,
+      )
+      .set('Origin', origin)
+      .redirects(0);
+    expect(real.headers.location).toContain('drive=connected');
   });
 
   it('authorizes with PKCE, creates the MediMart folder, and uploads the verified local snapshot', async () => {

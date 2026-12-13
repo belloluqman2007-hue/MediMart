@@ -5,9 +5,9 @@ import type { Database, SqlExecutor } from '@medimart/database';
 import type { BackupSummary, DriveQueueItem, DriveStatusView } from '@medimart/shared';
 import type { ApiConfig } from '../config';
 import { ApiError } from '../errors';
-import type { AuthContext } from './auth';
+import { getProfile, type AuthContext } from './auth';
 import { audit } from './audit';
-import { decryptSecret, encryptSecret, opaqueToken, secureEqual } from './crypto';
+import { decryptSecret, encryptSecret, hashToken, opaqueToken, secureEqual } from './crypto';
 import {
   checksumFile,
   createBackup,
@@ -214,8 +214,25 @@ type PendingAuthorization = {
   verifier: string;
   userId: string;
   createdAt: number;
+  /**
+   * SHA-256 of the handoff ticket. The ticket itself is returned once, to the client that started
+   * the flow, and is never stored: only its hash is kept here.
+   *
+   * Why it exists: Google returns to this server in whatever browser the operator used for
+   * consent. In the packaged Windows app the window deliberately hands external URLs to the system
+   * browser (the shell refuses to navigate away from loopback), and that browser has no MediMart
+   * session cookie. Without a handoff the callback could only ever answer `signin` — the owner
+   * would complete Google's consent screen and still see "not connected". The ticket proves the
+   * callback belongs to a flow an authorized operator started seconds earlier, is single-use, and
+   * expires with the state.
+   */
+  ticketHash: string;
 };
 const pendingAuthorizations = new Map<string, PendingAuthorization>();
+/** Ticket hashes that already finished a flow, kept briefly so the caller can confirm the result. */
+const completedTickets = new Map<string, number>();
+/** How long a finished flow's ticket stays redeemable, so a slow browser tab is not punished. */
+const DRIVE_TICKET_GRACE_MS = 15 * 60_000;
 
 function base64url(buffer: Buffer) {
   return buffer.toString('base64url');
@@ -301,6 +318,13 @@ export type AuthorizationStart = {
   redirectUri: string;
   configured: boolean;
   message: string;
+  /**
+   * Single-use handoff ticket for the callback. Returned only on the authenticated call that starts
+   * the flow; the client keeps it in memory and compares it with the value the callback hands back,
+   * so a flow started in one window cannot be finished by another. Never logged, never stored in
+   * cleartext on the server.
+   */
+  ticket?: string;
 };
 
 /**
@@ -327,6 +351,9 @@ export async function beginAuthorization(
     };
   const { verifier, challenge } = await pkcePair();
   const state = base64url(randomBytes(32));
+  // Generated here, returned once, and kept only as a hash. 32 bytes of entropy, so the callback
+  // cannot be reached by guessing.
+  const ticket = base64url(randomBytes(32));
   // One live flow per operator: a second start supersedes the first, so a misconfigured retry loop
   // cannot accumulate live states on the server.
   for (const [key, entry] of pendingAuthorizations)
@@ -336,10 +363,15 @@ export async function beginAuthorization(
     verifier,
     userId: auth.user.id,
     createdAt: Date.now(),
+    ticketHash: hashToken(ticket),
   });
+  // The ticket rides on the redirect URI as an opaque parameter. Google matches only the
+  // scheme/host/port/path of a registered redirect URI, so this keeps the Console value unchanged
+  // while letting the callback prove which flow it belongs to.
+  const handoffUri = `${redirectUri}${redirectUri.includes('?') ? '&' : '?'}t=${ticket}`;
   const url = new URL(driveEndpoints().authUrl);
   url.searchParams.set('client_id', client.clientId);
-  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('redirect_uri', handoffUri);
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('scope', DRIVE_SCOPE);
   url.searchParams.set('access_type', 'offline');
@@ -362,6 +394,7 @@ export async function beginAuthorization(
     url: url.toString(),
     redirectUri,
     configured: true,
+    ticket,
     message:
       'Open this address, sign in with the Google account that should hold the backups, and approve access.',
   };
@@ -410,6 +443,62 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
 }
 
 /**
+ * Finish a flow from a browser that has no MediMart session.
+ *
+ * The packaged Windows app, and any browser other than the one holding the cookie, reaches the
+ * callback without a session — that is exactly what happens when the desktop shell hands the Google
+ * consent page to the system browser (the window refuses to navigate off loopback). Rather than
+ * answering `signin` after the owner has already approved access, the callback can redeem the
+ * single-use ticket: it identifies the operator who started the flow seconds earlier, and the
+ * connection is committed against *their* live grants, re-checked against the database at the
+ * moment of use so a revoked or demoted account cannot finish an old flow.
+ *
+ * The ticket is never in the URL Google sees as a credential: it is a 256-bit random value, only
+ * its hash is stored, it dies with the state, and it is usable once.
+ */
+export async function completeAuthorizationWithTicket(
+  ctx: DriveContext,
+  input: { code: string; state: string; ticket: string },
+): Promise<DriveStatusView> {
+  const pending = pendingAuthorizations.get(input.state);
+  if (!pending || !pending.ticketHash)
+    throw new ApiError(
+      409,
+      'DRIVE_STATE_INVALID',
+      'This Google sign-in has expired or was already used. Start the connection again.',
+    );
+  if (!secureEqual(hashToken(input.ticket), pending.ticketHash))
+    throw new ApiError(
+      403,
+      'DRIVE_TICKET_INVALID',
+      'This Google sign-in was started in another window. Start the connection again from Backup and Sync.',
+    );
+  // Rebuild the operator from the database: the ticket says *who* started the flow, never that they
+  // still hold the permission to finish it.
+  const user = await getProfile(ctx.db, pending.userId);
+  if (!user.permissions.includes('settings.manage'))
+    throw new ApiError(
+      403,
+      'PERMISSION_DENIED',
+      'Only an owner or administrator can manage Google Drive backup.',
+    );
+  const actor: AuthContext = {
+    user,
+    sessionId: 'drive-callback',
+    rawToken: '',
+    transport: 'bearer',
+    deviceId: null,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    activeBranchId: null,
+  };
+  return completeAuthorization(ctx, actor, {
+    code: input.code,
+    state: input.state,
+    ticket: input.ticket,
+  });
+}
+
+/**
  * Finish the flow: verify the single-use `state`, exchange the code (with the PKCE verifier), read
  * the account's e-mail, and find-or-create the dedicated MediMart folder. Only after all of that
  * succeeds is the connection marked connected — an optimistic "connected" that cannot upload would
@@ -418,7 +507,7 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
 export async function completeAuthorization(
   ctx: DriveContext,
   auth: AuthContext,
-  input: { code: string; state: string },
+  input: { code: string; state: string; ticket?: string },
 ): Promise<DriveStatusView> {
   requireDrivePermission(auth);
   const pending = pendingAuthorizations.get(input.state);
@@ -428,8 +517,15 @@ export async function completeAuthorization(
       'DRIVE_STATE_INVALID',
       'This Google sign-in has expired or was already used. Start the connection again.',
     );
-  // Single use: remove it before any network call so a replay cannot succeed.
+  // Single use for the *code exchange*: the entry is consumed below before any network call so a
+  // replay cannot succeed. The ticket hash is kept for a short grace period afterwards (see
+  // redeemDriveTicket) so the window that started the flow can learn the outcome.
   pendingAuthorizations.delete(input.state);
+  if (pending.ticketHash) {
+    completedTickets.set(pending.ticketHash, Date.now());
+    for (const [entry, at] of completedTickets)
+      if (Date.now() - at > DRIVE_TICKET_GRACE_MS) completedTickets.delete(entry);
+  }
   if (
     !secureEqual(pending.state, input.state) ||
     Date.now() - pending.createdAt > DRIVE_STATE_TTL_MS
@@ -437,17 +533,33 @@ export async function completeAuthorization(
     throw new ApiError(409, 'DRIVE_STATE_INVALID', 'This Google sign-in has expired. Start again.');
   if (pending.userId !== auth.user.id)
     throw new ApiError(403, 'DRIVE_STATE_OWNER', 'This Google sign-in belongs to another account.');
+  // A flow that was started by a client which received a ticket must present it back. Flows started
+  // before tickets existed (or from a client that omitted one) still work inside the same browser.
+  if (
+    pending.ticketHash &&
+    !(input.ticket && secureEqual(hashToken(input.ticket), pending.ticketHash))
+  )
+    throw new ApiError(
+      403,
+      'DRIVE_TICKET_INVALID',
+      'This Google sign-in was started in another window. Start the connection again from Backup and Sync.',
+    );
 
   const row = await readRow(ctx.db);
   const client = resolveClient(row, ctx.config, ctx.vault);
   if (!client.usable)
     throw new ApiError(409, 'DRIVE_CLIENT_MISSING', 'No Google OAuth client is configured.');
 
+  // Google requires the exchange to repeat the exact redirect URI that was authorized, including
+  // the handoff ticket; a cleaned-up URI would be rejected as `redirect_uri_mismatch`.
+  const exchangeUri = input.ticket
+    ? `${driveRedirectUri(ctx.config)}${driveRedirectUri(ctx.config).includes('?') ? '&' : '?'}t=${input.ticket}`
+    : driveRedirectUri(ctx.config);
   const tokens = await tokenRequest({
     code: input.code,
     client_id: client.clientId,
     ...(client.clientSecret ? { client_secret: client.clientSecret } : {}),
-    redirect_uri: driveRedirectUri(ctx.config),
+    redirect_uri: exchangeUri,
     grant_type: 'authorization_code',
     code_verifier: pending.verifier,
   });
