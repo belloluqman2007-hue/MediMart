@@ -26,6 +26,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { runNpm } from './npm-run.mjs';
+import { verifyServerModuleClosure } from './verify-server-module-closure.mjs';
 import {
   cpSync,
   createWriteStream,
@@ -140,23 +141,35 @@ function verifyNativeModules(target) {
 }
 
 /**
- * Copy the runtime module closure: the named packages plus every transitive runtime dependency,
- * resolved against the flat root node_modules. `dereference` flattens the workspace symlinks that
- * npm creates for local packages.
+ * The root packages of the runtime module closure, derived from what the API actually declares
+ * rather than from a hand-kept list.
+ *
+ * `apps/api/package.json` dependencies minus the workspace packages tsup inlines into the bundle
+ * (`noExternal` in apps/api/tsup.config.ts), plus `better-sqlite3`: the database workspace declares
+ * it, but the bundle imports it directly and tsup marks it external so its native binary loads
+ * relative to the package.
+ *
+ * Deriving the list is what stops the failure this script once shipped: a dependency added to the
+ * API (multer for uploads, @e965/xlsx for spreadsheets) that nobody remembered to add here left the
+ * Windows package without it, and the local server died with ERR_MODULE_NOT_FOUND on every machine
+ * that had no node_modules above the install folder.
+ */
+function runtimeModuleRoots() {
+  const api = JSON.parse(readFileSync(join(root, 'apps', 'api', 'package.json'), 'utf8'));
+  const inlinedIntoBundle = new Set(['@medimart/shared', '@medimart/database']);
+  const declared = Object.keys(api.dependencies ?? {}).filter(
+    (name) => !inlinedIntoBundle.has(name),
+  );
+  return [...new Set([...declared, 'better-sqlite3'])];
+}
+
+/**
+ * Copy the runtime module closure: the API's declared dependencies plus every transitive runtime
+ * dependency, resolved against the flat root node_modules. `dereference` flattens the workspace
+ * symlinks that npm creates for local packages.
  */
 function copyModules(target) {
-  const roots = [
-    'better-sqlite3',
-    'argon2',
-    'express',
-    'express-rate-limit',
-    'helmet',
-    'zod',
-    '@phc/format',
-    'node-addon-api',
-    'node-gyp-build',
-    'cross-env',
-  ];
+  const roots = runtimeModuleRoots();
   mkdirSync(target, { recursive: true });
   const seen = new Set();
   const queue = [...roots];
@@ -262,6 +275,15 @@ async function main() {
     JSON.stringify({ version: pkg.version, commit: commitSha, builtAt }, null, 2),
   );
   copyModules(join(resources, 'server', 'node_modules'));
+  // Fail the build if a single import of the built bundle cannot be resolved from the packaged
+  // tree alone: a package that only resolves because the checkout's own node_modules sits above it
+  // would look healthy here and then die on the shop's computer.
+  const closure = verifyServerModuleClosure(join(resources, 'server'), {
+    knownRoots: [join(root, 'node_modules')],
+  });
+  console.log(
+    `    module closure: all ${closure.checked} bundle imports resolve from resources/server alone`,
+  );
   verifyNoSecrets(resources);
 
   console.log('4/6 Naming the launcher…');

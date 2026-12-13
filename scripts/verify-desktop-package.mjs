@@ -5,12 +5,14 @@
  * everything the shell, the server and the native modules need to run? It cannot prove the window
  * opens — only `scripts/verify-desktop-runtime`-style execution inside the packaged MediMart.exe on
  * Windows does that (see `.github/workflows/desktop.yml`) — but it catches a missing bundle, a
- * missing native addon or a leaked secret before an artifact is uploaded.
+ * module the bundle imports but the package does not stage, a missing native addon or a leaked
+ * secret before an artifact is uploaded.
  *
  * Usage: node scripts/verify-desktop-package.mjs [packageDir]
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { verifyServerModuleClosure } from './verify-server-module-closure.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const appDir = resolve(root, process.argv[2] ?? 'dist/desktop/MediMart-win32-x64');
@@ -39,6 +41,24 @@ requireFile('resources/server/apps/web/dist/index.html', 'the built interface th
 requireFile('resources/server/node_modules/better-sqlite3/package.json', 'the database driver');
 requireFile('resources/server/node_modules/argon2/package.json', 'password hashing');
 requireFile('resources/server/node_modules/express/package.json', 'the HTTP server');
+
+// Every module the compiled bundle imports must resolve from the package's own node_modules. This
+// is the check that catches a dependency added to the API but forgotten by the packager (the
+// Windows startup failure): file-by-file checks below cannot see an import, and running the package
+// from inside this repository would let Node resolve missing modules from the checkout instead.
+const serverDir = join(appDir, 'resources', 'server');
+if (existsSync(join(serverDir, 'index.js'))) {
+  try {
+    const closure = verifyServerModuleClosure(serverDir, {
+      knownRoots: [join(root, 'node_modules')],
+    });
+    console.log(
+      `  module closure: all ${closure.checked} bundle imports resolve from resources/server alone`,
+    );
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
+  }
+}
 
 const entryManifest = join(appDir, 'resources', 'app', 'package.json');
 if (existsSync(entryManifest)) {
