@@ -6,9 +6,11 @@ serves the phones on the same Wi-Fi, and works with no internet connection.
 > **What is actually checked, and where.** The package is built and tested on a real
 > `windows-latest` GitHub runner by `.github/workflows/desktop.yml`, which uploads the artifact
 > **`MediMart-Windows-x64`**. That job runs the whole quality suite on Windows, builds the package,
-> then starts the packaged `MediMart.exe` itself: the shell launches its own server against a fresh
-> database, answers `/api/health` and serves the bundled interface, and the job fails if it does not.
-> A window screenshot and the application log are uploaded as evidence. See
+> copies it **outside the checkout** (so a module missing from the package cannot be borrowed from
+> the repository's own `node_modules` — exactly like a shop computer), then starts the packaged
+> `MediMart.exe` itself: the shell launches its own server against a fresh database, answers
+> `/api/health` and serves the bundled interface, and the job fails if it does not. A window
+> screenshot and the application log are uploaded as evidence. See
 > [Verification status](#verification-status) for the precise list.
 
 ---
@@ -26,8 +28,9 @@ serves the phones on the same Wi-Fi, and works with no internet connection.
 
 ## 2. Install (about two minutes)
 
-1. Download **`MediMart-Windows-x64.zip`** from the latest successful _Windows desktop application_
-   run (Actions → the run → Artifacts) and copy it to the shop computer.
+1. Download **`MediMart-Windows-x64.zip`** from the latest release (Releases → the newest release →
+   Assets), or from the latest successful _Windows desktop application_ run (Actions → the run →
+   Artifacts), and copy it to the shop computer.
 2. Right-click the zip → **Extract All**. Choose a simple location such as
    `C:\MediMart`. Do **not** run it from inside the zip, and do not put it on a USB stick you plan
    to remove.
