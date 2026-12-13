@@ -95,13 +95,36 @@ jobs:
           }
           Get-Item dist\desktop\MediMart-Windows-x64.zip | Select-Object Name, Length | Format-Table | Out-String | Write-Host
 
+      # The shop owner unzips MediMart onto a disk that has no node_modules anywhere above it. Test
+      # exactly that shape: copy the package outside the checkout before running it. Inside the
+      # checkout, Node's resolver walks up from resources\server\ into the repository's own
+      # node_modules, so a module missing from the package would silently resolve from the source
+      # tree and a broken package would pass this job (which is how the Windows startup failure
+      # reached a shop machine while CI stayed green).
+      - name: Stage the package outside the checkout
+        shell: pwsh
+        run: |
+          $clean = Join-Path $env:RUNNER_TEMP "MediMart-clean-install"
+          if (Test-Path $clean) { Remove-Item -Recurse -Force $clean }
+          Copy-Item -Recurse "dist\desktop\MediMart-win32-x64" $clean
+          $dir = $clean
+          while ($dir) {
+            if (Test-Path (Join-Path $dir "node_modules")) {
+              throw "node_modules found at $dir — the clean-install test would be contaminated by an ancestor dependency tree."
+            }
+            $parent = Split-Path $dir -Parent
+            if ($parent -eq $dir -or -not $parent) { break }
+            $dir = $parent
+          }
+          Write-Host "Packaged application staged at $clean (no ancestor node_modules)."
+
       # The genuine runtime path: the packaged MediMart.exe starts its own server, migrates a fresh
       # database inside the temporary data folder, serves the built interface and exits with a
       # status code. No window is opened and no source copy is used.
       - name: Packaged application self-test (Electron runtime)
         shell: pwsh
         run: |
-          $pkg = "$PWD\dist\desktop\MediMart-win32-x64"
+          $pkg = Join-Path $env:RUNNER_TEMP "MediMart-clean-install"
           $report = "$env:RUNNER_TEMP\desktop-diagnostics.json"
           $env:MEDIMART_DESKTOP_DIAGNOSTICS = $report
           $env:MEDIMART_DESKTOP_PORT = "4791"
@@ -137,7 +160,9 @@ jobs:
       - name: Launch the window and capture a screenshot
         shell: pwsh
         run: |
-          $pkg = "dist\desktop\MediMart-win32-x64"
+          # Same clean-install copy as the self-test: the window must come up from the package the
+          # shop will actually unzip, not from a tree that can borrow the repository's modules.
+          $pkg = Join-Path $env:RUNNER_TEMP "MediMart-clean-install"
           $env:MEDIMART_DESKTOP_PORT = "4792"
           $proc = Start-Process -FilePath "$pkg\MediMart.exe" -PassThru
           $healthy = $false
