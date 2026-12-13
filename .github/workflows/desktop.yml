@@ -8,9 +8,20 @@
 #
 # Every step that can fail prints the evidence it failed on: the packaged app writes a JSON
 # diagnostics report and a log, and both are uploaded even when the job fails.
+#
+# Dispatching with `publish_release = true` additionally publishes the tested zip as a GitHub
+# release — but only from a run in which every step above, including the packaged start-up test
+# outside the checkout, has already succeeded.
 name: Windows desktop application
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: >-
+          Publish the tested MediMart-Windows-x64.zip as a GitHub release (only possible when this
+          run's packaged start-up test passes)
+        type: boolean
+        default: false
   push:
     branches: [main, 'arena/**']
     paths:
@@ -27,6 +38,10 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    # contents: write is needed only by the optional release step; nothing else in this job can
+    # write to the repository.
+    permissions:
+      contents: write
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -206,3 +221,38 @@ jobs:
             ${{ runner.temp }}/desktop-diagnostics.json
           if-no-files-found: warn
           retention-days: 30
+
+      # Publish the zip this run just tested. Two independent gates: this step sits after the
+      # packaged start-up test (a failed step skips everything below it), and it re-reads that
+      # test's diagnostics report plus the Windows verification flag before uploading anything.
+      # Opt-in only: dispatch this workflow with publish_release = true.
+      - name: Publish the tested Windows release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $report = Get-Content (Join-Path $env:RUNNER_TEMP 'desktop-diagnostics.json') -Raw | ConvertFrom-Json
+          if (-not $report.ok) { throw "Refusing to publish: this run's packaged start-up test did not pass." }
+          $manifest = Get-Content 'dist/desktop/build-manifest.json' -Raw | ConvertFrom-Json
+          if (-not $manifest.verified) { throw "Refusing to publish: the package was not verified on Windows." }
+          $zip = 'dist/desktop/MediMart-Windows-x64.zip'
+          $tag = "v$($manifest.version)"
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          $notes = @"
+          MediMart $($manifest.version) for Windows (64-bit).
+
+          - Built and start-up tested on Windows by the _Windows desktop application_ workflow (commit $($manifest.commit)).
+          - Unzip and double-click MediMart.exe. No Administrator rights, no installer, no internet needed to run.
+          - Your data lives in %APPDATA%\MediMart (database, backups, settings) and is not touched by replacing the application folder.
+
+          sha256: $sha
+          "@
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip 'dist/desktop/build-manifest.json' --clobber --repo $env:GITHUB_REPOSITORY
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --title "MediMart $($manifest.version) for Windows" --notes $notes
+          } else {
+            gh release create $tag $zip 'dist/desktop/build-manifest.json' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "MediMart $($manifest.version) for Windows" --notes $notes
+          }
+          Write-Host "Published release $tag from the tested package (sha256 $sha)."
