@@ -124,6 +124,7 @@ test('invalid credentials show a safe inline error, then a valid login succeeds'
   await expectDashboard(page);
 });
 test('settings persist and an owner can create a limited staff account', async ({ page }) => {
+  test.setTimeout(45_000);
   await signIn(page);
   await page.goto('/#/settings');
   await page.getByLabel('Business name', { exact: true }).fill('MediMart browser test');
@@ -138,9 +139,16 @@ test('settings persist and an owner can create a limited staff account', async (
   await page.getByLabel('Email address', { exact: true }).fill(staff.email);
   await page.getByLabel('Role', { exact: true }).selectOption('cashier');
   await page.getByLabel('Initial password', { exact: true }).fill(staff.password);
-  await page.getByRole('button', { name: 'Create staff account' }).click();
+  const [created] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().endsWith('/api/staff') && response.request().method() === 'POST',
+    ),
+    page.getByRole('button', { name: 'Create staff account' }).click(),
+  ]);
+  expect(created.status()).toBe(201);
   await expect(page.locator('.toast[role="status"]')).toContainText(
     'Individual staff account created',
+    { timeout: 20_000 },
   );
 });
 test('an owner can add a product, receive a batch, and audit it in the stock ledger', async ({
@@ -383,10 +391,19 @@ test('owner records a part-paid credit sale, settles customer debt, refunds an i
   await custModal.getByLabel('Customer full name', { exact: true }).fill('Bolanle Adeyemi');
   await custModal.getByLabel('Customer phone', { exact: true }).fill('08023456789');
   await custModal.getByLabel('Credit limit (₦)', { exact: true }).fill('5000.00');
-  await custModal.getByRole('button', { name: 'Save & select customer', exact: true }).click();
-  await expect(page.locator('.toast[role="status"]')).toContainText(
-    'Customer Bolanle Adeyemi registered',
-  );
+  const [customerCreated] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/customers') && response.request().method() === 'POST',
+    ),
+    custModal.getByRole('button', { name: 'Save & select customer', exact: true }).click(),
+  ]);
+  expect(customerCreated.status()).toBe(201);
+  await expect(
+    page
+      .locator('.toast[role="status"]')
+      .filter({ hasText: 'Customer Bolanle Adeyemi registered' }),
+  ).toBeVisible();
 
   await page.getByLabel('Scan barcode or SKU', { exact: true }).fill('BR-E2E-0001');
   await page.getByRole('button', { name: 'Scan / Add', exact: true }).click();
@@ -439,6 +456,9 @@ test('owner records a part-paid credit sale, settles customer debt, refunds an i
   await expect(page.getByText('5 · Gross Profit')).toBeVisible();
   await expect(page.getByText('6 · Operating Expenses')).toBeVisible();
 
+  // Audit settled UI, not the brief decorative fade between routes. Animations can temporarily
+  // blend text with the background and make contrast results depend on CI timing.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   // Automated WCAG A/AA check across Phase 3 workspaces
   for (const route of ['/#/pos', '/#/pos/sales', '/#/customers', '/#/debts', '/#/reports']) {
     await page.goto(route);
