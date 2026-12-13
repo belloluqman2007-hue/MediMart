@@ -11,6 +11,7 @@ import {
   beginAuthorization,
   cancelDriveQueueItem,
   completeAuthorization,
+  completeAuthorizationWithTicket,
   disconnectDrive,
   driveRedirectUri,
   listDriveBackups,
@@ -53,6 +54,42 @@ const restoreSchema = z.strictObject({ fileId: z.string().trim().min(5).max(200)
 export type DriveRouteContext = SyncRouteContext;
 
 const meta = (req: Request) => ({ auth: req.auth!, requestId: req.requestId });
+
+/**
+ * Run one authentication middleware and await its verdict.
+ *
+ * `requireAuth` is an async handler that *throws* on a missing or invalid session rather than
+ * reporting through `next(error)`, so calling it inside a promise executor without awaiting the
+ * returned promise produces an unhandled rejection and a request that never finishes. This runs it
+ * exactly as Express would — `next()` or a rejection both settle the promise — so the callback can
+ * decide between "the session is here" and "this browser has no session" without guessing.
+ */
+async function sessionEstablished(
+  handler: import('express').RequestHandler,
+  req: Request,
+  res: import('express').Response,
+): Promise<boolean> {
+  await new Promise<void>((settle, fail) => {
+    let settled = false;
+    const done = (error?: unknown) => {
+      if (settled) return;
+      settled = true;
+      if (error) fail(error);
+      else settle();
+    };
+    try {
+      const result = handler(req, res, done as import('express').NextFunction);
+      if (result && typeof (result as Promise<void>).then === 'function')
+        void (result as Promise<void>).then(
+          () => done(),
+          (error: unknown) => done(error),
+        );
+    } catch (error) {
+      done(error);
+    }
+  });
+  return Boolean(req.auth);
+}
 
 export function registerDriveRoutes(
   app: Express,
@@ -106,6 +143,8 @@ export function registerDriveRoutes(
         code: z.string().max(4096).optional(),
         state: z.string().max(256).optional(),
         error: z.string().max(200).optional(),
+        // The single-use handoff ticket the flow started with (see beginAuthorization).
+        t: z.string().max(200).optional(),
       })
       .parse(req.query);
     const fallback = '/#/backup-sync?drive=';
@@ -118,13 +157,29 @@ export function registerDriveRoutes(
       return;
     }
     try {
-      // The callback arrives with the admin's own session cookie (same browser, same origin), so
-      // the normal authentication path applies and no unauthenticated token exchange is possible.
-      req.headers.authorization = req.get('authorization') ?? req.headers.authorization;
-      await new Promise<void>((resolveAuth, rejectAuth) => {
-        authenticated(req, res, (error?: unknown) => (error ? rejectAuth(error) : resolveAuth()));
-      });
-      await completeAuthorization(ctx, meta(req).auth, { code: query.code, state: query.state });
+      // Preferred path: the same browser that started the flow still holds its session cookie.
+      let signedIn = false;
+      try {
+        signedIn = await sessionEstablished(authenticated, req, res);
+      } catch (sessionError) {
+        // No session in this browser. This is the normal case in the packaged desktop app, whose
+        // window hands the consent page to the system browser, and on any second browser. The
+        // single-use ticket issued to that window identifies the operator who started the flow;
+        // without one there is no unauthenticated way to complete it.
+        if (!query.t) throw sessionError;
+      }
+      if (signedIn)
+        await completeAuthorization(ctx, meta(req).auth, {
+          code: query.code,
+          state: query.state,
+          ticket: query.t,
+        });
+      else
+        await completeAuthorizationWithTicket(ctx, {
+          code: query.code,
+          state: query.state,
+          ticket: query.t!,
+        });
       res.redirect(302, `${fallback}connected`);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : 'DRIVE_CONNECT_FAILED';

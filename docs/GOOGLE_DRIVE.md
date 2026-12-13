@@ -78,24 +78,43 @@ warning until it is.
 2. Open **Backup & Sync → Google Drive → Connect Google Drive**.
 3. The browser leaves MediMart for Google's own sign-in page. Choose the shop account and approve
    access to _files created by MediMart_.
-4. Google returns to `…/api/backups/drive/callback`, which validates the single-use state and PKCE
-   verifier, exchanges the code, reads the account profile, creates `MediMart Backups` if it does not
-   exist, and redirects back to `/#/backup-sync?drive=connected`.
+4. Google returns to `…/api/backups/drive/callback`, which validates the single-use state, the PKCE
+   verifier and the single-use handoff ticket, exchanges the code, reads the account profile, creates
+   `MediMart Backups` if it does not exist, and redirects back to `/#/backup-sync?drive=connected`.
 
 The card only shows **Connected** after that round trip succeeded and the folder was confirmed. If
 sign-in is denied, expires, or the session is missing you get `drive=denied|expired|signin|failed`
 with a plain explanation and nothing is stored.
 
+### Why the consent page may open in your normal browser
+
+The packaged Windows app deliberately refuses to navigate its own window away from loopback, so the
+Google consent page opens in your system browser. That browser has no MediMart session cookie — and
+without help the callback could only answer _"sign in first"_, leaving you with a successful Google
+approval and a card that still said **not connected**.
+
+The flow therefore uses a **handoff ticket**. When you click Connect, the server mints a 256-bit
+random ticket, returns it once to the window and keeps only its SHA-256. The ticket rides on the
+redirect URI as an opaque `t` parameter, is compared in constant time, is usable **once**, and dies
+with the authorization state (15 minutes). It proves _which operator started this flow_; the operator
+is then re-read from the database, so a revoked or demoted account cannot finish an old flow. The
+window polls the status endpoint until the connection appears, then reports success itself.
+
+A flow that starts and finishes in the same browser — the normal case when you connect from the web
+build — still completes on the session cookie and never depends on the ticket. A callback with no
+ticket, a guessed ticket, or a replayed callback is refused, and the refusal is covered by tests.
+
 ## 4. Using it
 
-| Control                     | What happens                                                                                                                                                                       |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Backup now**              | Writes a verified local snapshot, then uploads it. If the upload fails the snapshot is queued, not lost.                                                                           |
-| **Automatic backup**        | Every 1–168 hours (1 h, 3 h, 6 h, 12 h, 24 h, 48 h, 72 h, 168 h). The scheduler checks every 15 minutes; a due backup runs once and is recorded.                                   |
-| **Upload queue**            | Each row shows status (`Waiting for internet`, `Uploading`, `Uploaded`, `Needs retry`), attempts, the queued time and the exact provider error. Local backups continue regardless. |
-| **Retry**                   | Retries one item or the whole queue. Also happens automatically every 15 minutes while connected.                                                                                  |
-| **In your MediMart folder** | Live listing read back from Drive. `Restore` downloads the file, verifies its checksum and SQLite integrity, and **prepares** it.                                                  |
-| **Disconnect**              | Revokes the token at Google, wipes the stored tokens locally, keeps every file and every local backup. Pending queue rows stay visible.                                            |
+| Control                          | What happens                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Backup now**                   | Writes a verified local snapshot, then uploads it. If the upload fails the snapshot is queued, not lost.                                                                                                                                                                                                                                                         |
+| **Automatic backup**             | Every 1–168 hours (1 h, 3 h, 6 h, 12 h, 24 h, 48 h, 72 h, 168 h). The scheduler checks every 15 minutes; a due backup runs once and is recorded.                                                                                                                                                                                                                 |
+| **Upload queue**                 | Each row shows status (`Waiting for internet`, `Uploading`, `Uploaded`, `Needs retry`), attempts, the queued time and the exact provider error. Local backups continue regardless.                                                                                                                                                                               |
+| **Retry**                        | Retries one item or the whole queue. Also happens automatically every 15 minutes while connected.                                                                                                                                                                                                                                                                |
+| **In your MediMart folder**      | Live listing read back from Drive. `Restore` downloads the file, verifies its checksum and SQLite integrity, and **prepares** it.                                                                                                                                                                                                                                |
+| **Disconnect**                   | Revokes the token at Google, wipes the stored tokens locally, keeps every file and every local backup. Pending queue rows stay visible.                                                                                                                                                                                                                          |
+| **Where the settings come from** | The packaged Windows app passes `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, `GOOGLE_DRIVE_REDIRECT_URI` and `MEDIMART_CREDENTIAL_KEY` from your Windows environment (or `%APPDATA%\MediMart\medimart.env`) into its API process. It used to drop them, so an owner could finish every Console step and still be told the redirect URI was never set. |
 
 ### Restore semantics
 

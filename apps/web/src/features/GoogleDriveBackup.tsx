@@ -77,6 +77,9 @@ function cleanDriveOutcomeUrl() {
   );
 }
 
+/** Where the single-use handoff ticket is kept for the duration of one connect attempt. */
+const DRIVE_TICKET_KEY = 'medimart.drive.ticket';
+
 const OUTCOME_MESSAGE: Record<string, { tone: 'error' | 'success'; text: string }> = {
   connected: {
     tone: 'success',
@@ -130,6 +133,8 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
   const [restoreFile, setRestoreFile] = useState<DriveFile | null>(null);
   const [intervalHours, setIntervalHours] = useState(24);
   const [automatic, setAutomatic] = useState(false);
+  /** True while waiting for a consent tab that this window cannot read (desktop handoff). */
+  const [awaitingDrive, setAwaitingDrive] = useState(false);
 
   // The schedule controls mirror the server's saved values whenever a load finishes.
   const [syncedSettings, setSyncedSettings] = useState<string | null>(null);
@@ -140,12 +145,62 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
     setIntervalHours(status.intervalHours);
   }
 
+  const load = () => setReloadNonce((value) => value + 1);
+
   useEffect(() => {
     if (readDriveOutcome()) cleanDriveOutcomeUrl();
     // Run once: the code belongs to this page load only.
   }, []);
 
-  const load = () => setReloadNonce((value) => value + 1);
+  /**
+   * Waiting for a consent tab this window cannot read.
+   *
+   * In the packaged Windows app the shell opens Google in the system browser, so the callback and
+   * its `drive=connected` redirect happen where this component cannot see them. The window then
+   * asks the server directly: the status flips to connected as soon as the exchange succeeds, and
+   * the ticket disappears once it has been redeemed. Polling stops on success, on the ticket being
+   * consumed, or after five minutes of nothing happening.
+   */
+  useEffect(() => {
+    if (!awaitingDrive) return;
+    let cancelled = false;
+    let attempts = 0;
+    const tick = async () => {
+      attempts += 1;
+      try {
+        const next = await api.request<DriveStatusView>('/api/backups/drive');
+        if (cancelled) return;
+        if (next.status === 'connected') {
+          setAwaitingDrive(false);
+          sessionStorage.removeItem(DRIVE_TICKET_KEY);
+          setNotice('Google Drive connected. MediMart created its own backup folder.');
+          notify('Google Drive connected.', 'success');
+          load();
+          return;
+        }
+      } catch {
+        // A transient failure must not end the wait; the next tick tries again.
+      }
+      if (cancelled) return;
+      if (attempts >= 100) {
+        setAwaitingDrive(false);
+        sessionStorage.removeItem(DRIVE_TICKET_KEY);
+        setError(
+          'No confirmation arrived from Google. Finish the consent in the browser tab, or start again.',
+        );
+        return;
+      }
+      timer = window.setTimeout(() => void tick(), 3000);
+    };
+    let timer = window.setTimeout(() => void tick(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // `load`/`notify` are stable for the lifetime of this card.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [awaitingDrive, api]);
+
   const connected = status?.status === 'connected';
 
   async function run(key: string, work: () => Promise<void>) {
@@ -171,6 +226,7 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
         url: string;
         configured: boolean;
         message: string;
+        ticket?: string;
       }>('/api/backups/drive/authorize', 'POST', {});
       if (!result.configured || !result.url) {
         setSetupOpen(true);
@@ -179,6 +235,19 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
       }
       // A full navigation, not a popup: Google must show its own account chooser in a top-level
       // context, and the browser must be able to show the address bar for the consent screen.
+      if (result.ticket) {
+        // The Windows shell hands any non-loopback URL to the system browser, and the consent page
+        // then finishes in a browser with no MediMart session. Remember the single-use ticket so
+        // this window can ask the server what happened when it comes back, instead of watching a
+        // browser tab it cannot read.
+        sessionStorage.setItem(DRIVE_TICKET_KEY, result.ticket);
+        window.open(result.url, '_blank', 'noopener,noreferrer');
+        setNotice(
+          'Finish the Google sign-in in the browser tab that just opened. This window will confirm it automatically.',
+        );
+        setAwaitingDrive(true);
+        return;
+      }
       window.location.assign(result.url);
     });
   }
