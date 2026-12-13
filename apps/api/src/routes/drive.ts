@@ -19,6 +19,7 @@ import {
   prepareDriveRestore,
   readDriveStatus,
   retryDriveQueue,
+  ticketFromState,
   saveDriveClient,
   saveDriveSettings,
   CredentialVault,
@@ -143,8 +144,6 @@ export function registerDriveRoutes(
         code: z.string().max(4096).optional(),
         state: z.string().max(256).optional(),
         error: z.string().max(200).optional(),
-        // The single-use handoff ticket the flow started with (see beginAuthorization).
-        t: z.string().max(200).optional(),
       })
       .parse(req.query);
     const fallback = '/#/backup-sync?drive=';
@@ -164,21 +163,21 @@ export function registerDriveRoutes(
       } catch (sessionError) {
         // No session in this browser. This is the normal case in the packaged desktop app, whose
         // window hands the consent page to the system browser, and on any second browser. The
-        // single-use ticket issued to that window identifies the operator who started the flow;
-        // without one there is no unauthenticated way to complete it.
-        if (!query.t) throw sessionError;
+        // single-use handoff ticket carried inside `state` identifies the operator who started the
+        // flow; a state with no ticket there cannot complete without a session.
+        if (!ticketFromState(query.state)) throw sessionError;
       }
       if (signedIn)
         await completeAuthorization(ctx, meta(req).auth, {
           code: query.code,
           state: query.state,
-          ticket: query.t,
+          ticket: ticketFromState(query.state),
         });
       else
         await completeAuthorizationWithTicket(ctx, {
           code: query.code,
           state: query.state,
-          ticket: query.t!,
+          ticket: ticketFromState(query.state),
         });
       res.redirect(302, `${fallback}connected`);
     } catch (error) {

@@ -179,6 +179,16 @@ export type DriveContext = {
   vault: CredentialVault;
 };
 
+/**
+ * The handoff ticket is the suffix of the `state` value (`<nonce>.<ticket>`). Google echoes `state`
+ * back untouched, so the callback can recover the ticket without inventing a second round trip — and
+ * without putting anything extra on the redirect URI, which Google matches strictly.
+ */
+export function ticketFromState(state: string): string {
+  const separator = state.lastIndexOf('.');
+  return separator === -1 ? '' : state.slice(separator + 1);
+}
+
 /** The OAuth client to use: the server environment wins, then the one saved in the app. */
 function resolveClient(row: ConnectionRow, config: ApiConfig, vault: CredentialVault) {
   const clientId = config.driveClientId || row.client_id || '';
@@ -350,10 +360,12 @@ export async function beginAuthorization(
         : 'Set GOOGLE_DRIVE_REDIRECT_URI to the redirect address registered for this installation.',
     };
   const { verifier, challenge } = await pkcePair();
-  const state = base64url(randomBytes(32));
-  // Generated here, returned once, and kept only as a hash. 32 bytes of entropy, so the callback
-  // cannot be reached by guessing.
+  // `state` carries the handoff ticket: `<nonce>.<ticket>`. Both halves are 256-bit random, so the
+  // callback cannot be reached by guessing. The redirect URI stays byte-identical to the value
+  // registered in Google Cloud Console — Google matches it strictly, so putting anything extra in it
+  // risks `redirect_uri_mismatch` at the consent screen.
   const ticket = base64url(randomBytes(32));
+  const state = `${base64url(randomBytes(24))}.${ticket}`;
   // One live flow per operator: a second start supersedes the first, so a misconfigured retry loop
   // cannot accumulate live states on the server.
   for (const [key, entry] of pendingAuthorizations)
@@ -365,13 +377,9 @@ export async function beginAuthorization(
     createdAt: Date.now(),
     ticketHash: hashToken(ticket),
   });
-  // The ticket rides on the redirect URI as an opaque parameter. Google matches only the
-  // scheme/host/port/path of a registered redirect URI, so this keeps the Console value unchanged
-  // while letting the callback prove which flow it belongs to.
-  const handoffUri = `${redirectUri}${redirectUri.includes('?') ? '&' : '?'}t=${ticket}`;
   const url = new URL(driveEndpoints().authUrl);
   url.searchParams.set('client_id', client.clientId);
-  url.searchParams.set('redirect_uri', handoffUri);
+  url.searchParams.set('redirect_uri', redirectUri);
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('scope', DRIVE_SCOPE);
   url.searchParams.set('access_type', 'offline');
@@ -460,6 +468,7 @@ export async function completeAuthorizationWithTicket(
   ctx: DriveContext,
   input: { code: string; state: string; ticket: string },
 ): Promise<DriveStatusView> {
+  const ticket = input.ticket || ticketFromState(input.state);
   const pending = pendingAuthorizations.get(input.state);
   if (!pending || !pending.ticketHash)
     throw new ApiError(
@@ -467,7 +476,7 @@ export async function completeAuthorizationWithTicket(
       'DRIVE_STATE_INVALID',
       'This Google sign-in has expired or was already used. Start the connection again.',
     );
-  if (!secureEqual(hashToken(input.ticket), pending.ticketHash))
+  if (!secureEqual(hashToken(ticket), pending.ticketHash))
     throw new ApiError(
       403,
       'DRIVE_TICKET_INVALID',
@@ -494,7 +503,7 @@ export async function completeAuthorizationWithTicket(
   return completeAuthorization(ctx, actor, {
     code: input.code,
     state: input.state,
-    ticket: input.ticket,
+    ticket,
   });
 }
 
@@ -550,16 +559,11 @@ export async function completeAuthorization(
   if (!client.usable)
     throw new ApiError(409, 'DRIVE_CLIENT_MISSING', 'No Google OAuth client is configured.');
 
-  // Google requires the exchange to repeat the exact redirect URI that was authorized, including
-  // the handoff ticket; a cleaned-up URI would be rejected as `redirect_uri_mismatch`.
-  const exchangeUri = input.ticket
-    ? `${driveRedirectUri(ctx.config)}${driveRedirectUri(ctx.config).includes('?') ? '&' : '?'}t=${input.ticket}`
-    : driveRedirectUri(ctx.config);
   const tokens = await tokenRequest({
     code: input.code,
     client_id: client.clientId,
     ...(client.clientSecret ? { client_secret: client.clientSecret } : {}),
-    redirect_uri: exchangeUri,
+    redirect_uri: driveRedirectUri(ctx.config),
     grant_type: 'authorization_code',
     code_verifier: pending.verifier,
   });

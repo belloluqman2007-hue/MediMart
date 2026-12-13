@@ -149,3 +149,27 @@ Verified after the fix: **249/249 tests** (drive 12/12, including a session-less
 with no ticket, a guessed ticket, and a replay) plus a real-browser end-to-end run in which the
 consent page finished in a context with **zero cookies** and the app window flipped to Connected on
 its own. Also re-verified: `tsc`, `eslint`, `prettier`, API/web build, production smoke check.
+
+## 8. Second follow-up — "it failed again"
+
+The §7 fix was verified in a browser harness, and that harness was wrong in one respect: it simulated
+`window.open` succeeding. Two further defects were found once the real shell was considered.
+
+1. **The desktop shell denied every new window.** `setWindowOpenHandler(() => ({ action: 'deny' }))`
+   meant the `window.open` used for Google consent opened nothing at all — no tab, no browser, no
+   error. Connect looked like a no-op. Web URLs from the page now go to the system browser via
+   `shell.openExternal`; everything else is still denied.
+2. **The ticket was carried on the redirect URI.** `…/callback?t=…` risks `redirect_uri_mismatch`
+   on Google's strict redirect matching. The ticket now travels inside the `state` parameter
+   (`<nonce>.<ticket>`), so the URI sent to Google is exactly the registered value, and the token
+   exchange repeats that same value. Recovering the ticket from the echoed `state` needs no extra
+   round trip and no extra parameter.
+
+Also made honest: the card no longer claims "the tab that just opened" when the window refused it —
+it shows the consent address with a copy button, keeps the ticket, and still confirms by itself.
+
+Re-verified: `tsc`, `eslint .`, `prettier`, `npm run build`, `test:production`, **249/249 tests**
+(drive 12/12, with the fake Google now asserting the **strict** redirect-URI match that the previous
+version would have failed), and a real-browser run in which the popup is deliberately **denied**, the
+manual fallback appears, consent completes in a context with **zero cookies**, and the app window
+flips to Connected without a reload.

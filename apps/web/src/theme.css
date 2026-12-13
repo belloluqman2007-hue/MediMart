@@ -2414,3 +2414,31 @@ textarea::placeholder {
     flex-shrink: 0;
   }
 }
+
+/* Manual consent fallback: shown only when the window refused to open a Google tab. */
+.drive-manual {
+  margin: 4px 0 14px;
+  padding: 13px 15px;
+  border-radius: var(--radius);
+  border: 1px dashed #cfdcf0;
+  background: #f8fafd;
+}
+.drive-manual p {
+  margin: 0 0 9px;
+  font-size: 11.5px;
+}
+.drive-manual-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.drive-manual-row .input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+.drive-manual > .button {
+  min-height: 32px;
+}
