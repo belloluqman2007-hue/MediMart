@@ -534,7 +534,25 @@ function createWindow() {
       void shell.openExternal(url);
     }
   });
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  /**
+   * Links that ask for a new window (Google's consent page, the Cloud Console link in the Drive
+   * setup dialog, documentation) open in the system browser; anything else is refused.
+   *
+   * This used to deny every window unconditionally, which silently swallowed those clicks: the
+   * owner pressed Connect, no tab appeared anywhere, and the app said it had opened one.
+   */
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const target = new URL(url);
+      if (target.protocol === 'https:' || target.protocol === 'http:') {
+        void shell.openExternal(url);
+        return { action: 'deny' };
+      }
+    } catch {
+      // A malformed or non-web URL is denied rather than guessed at.
+    }
+    return { action: 'deny' };
+  });
   mainWindow.webContents.on('render-process-gone', () => {
     void dialog.showMessageBox({
       type: 'error',

@@ -94,11 +94,21 @@ without help the callback could only answer _"sign in first"_, leaving you with 
 approval and a card that still said **not connected**.
 
 The flow therefore uses a **handoff ticket**. When you click Connect, the server mints a 256-bit
-random ticket, returns it once to the window and keeps only its SHA-256. The ticket rides on the
-redirect URI as an opaque `t` parameter, is compared in constant time, is usable **once**, and dies
-with the authorization state (15 minutes). It proves _which operator started this flow_; the operator
-is then re-read from the database, so a revoked or demoted account cannot finish an old flow. The
-window polls the status endpoint until the connection appears, then reports success itself.
+random ticket, returns it once to the window and keeps only its SHA-256. The ticket is the suffix of
+the `state` parameter (`<nonce>.<ticket>`), so the redirect URI stays **byte-identical** to the value
+you registered in Google Cloud Console — Google matches it strictly, and putting anything extra there
+fails the consent screen with `redirect_uri_mismatch`. Google echoes `state` back untouched, the
+ticket is compared in constant time, is usable **once**, and dies with the authorization state (15
+minutes). It proves _which operator started this flow_; the operator is then re-read from the
+database, so a revoked or demoted account cannot finish an old flow.
+
+The consent page is opened with `window.open`. The desktop shell intercepts new windows and hands web
+addresses to the system browser (it used to deny them outright, which made Connect a silent no-op).
+If a tab still cannot be opened — a popup blocker, for instance — the card shows the consent address
+with a copy button instead of pretending something opened, and it keeps polling so the connection is
+still confirmed automatically.
+
+The window polls the status endpoint until the connection appears, then reports success itself.
 
 A flow that starts and finishes in the same browser — the normal case when you connect from the web
 build — still completes on the session cookie and never depends on the ticket. A callback with no

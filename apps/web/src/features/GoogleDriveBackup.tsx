@@ -135,6 +135,8 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
   const [automatic, setAutomatic] = useState(false);
   /** True while waiting for a consent tab that this window cannot read (desktop handoff). */
   const [awaitingDrive, setAwaitingDrive] = useState(false);
+  /** The consent address to show when no tab could be opened for the owner. */
+  const [manualUrl, setManualUrl] = useState<string | null>(null);
 
   // The schedule controls mirror the server's saved values whenever a load finishes.
   const [syncedSettings, setSyncedSettings] = useState<string | null>(null);
@@ -172,6 +174,7 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
         if (cancelled) return;
         if (next.status === 'connected') {
           setAwaitingDrive(false);
+          setManualUrl(null);
           sessionStorage.removeItem(DRIVE_TICKET_KEY);
           setNotice('Google Drive connected. MediMart created its own backup folder.');
           notify('Google Drive connected.', 'success');
@@ -241,10 +244,20 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
         // this window can ask the server what happened when it comes back, instead of watching a
         // browser tab it cannot read.
         sessionStorage.setItem(DRIVE_TICKET_KEY, result.ticket);
-        window.open(result.url, '_blank', 'noopener,noreferrer');
+        const opened = window.open(result.url, '_blank', 'noopener,noreferrer');
+        if (opened) {
+          setNotice(
+            'Finish the Google sign-in in the browser tab that just opened. This window will confirm it automatically.',
+          );
+          setAwaitingDrive(true);
+          return;
+        }
+        // The window refused to open a tab (or a popup blocker did). Say so plainly instead of
+        // turning Connect into a no-op, and keep the ticket so a manual visit still completes.
         setNotice(
-          'Finish the Google sign-in in the browser tab that just opened. This window will confirm it automatically.',
+          'Your browser blocked the Google sign-in tab. Open the address below in any browser, sign in, and approve; this window will confirm it automatically.',
         );
+        setManualUrl(result.url);
         setAwaitingDrive(true);
         return;
       }
@@ -373,6 +386,39 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
         <div className="drive-notice" role="status">
           <CheckCircle2 size={15} />
           <span>{notice}</span>
+        </div>
+      )}
+      {manualUrl && !connected && (
+        <div className="drive-manual" role="group" aria-label="Open Google sign-in manually">
+          <p className="small muted">
+            Copy this address into any browser on this computer. It expires in 15 minutes and works
+            only once.
+          </p>
+          <div className="drive-manual-row">
+            <input
+              className="input"
+              readOnly
+              value={manualUrl}
+              onFocus={(event) => event.target.select()}
+            />
+            <Button
+              variant="secondary"
+              onClick={() => {
+                void navigator.clipboard?.writeText(manualUrl).catch(() => undefined);
+              }}
+            >
+              Copy
+            </Button>
+          </div>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setManualUrl(null);
+              setAwaitingDrive(false);
+            }}
+          >
+            Cancel
+          </Button>
         </div>
       )}
 
