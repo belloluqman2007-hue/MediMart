@@ -35,7 +35,7 @@
   --ink: #0c1b33;
   --ink-soft: #1c2f4d;
   --muted: #4a5b73;
-  --muted-soft: #6b7a90;
+  --muted-soft: #5f6e85;
   --line: #e3e9f2;
   --line-strong: #c9d4e4;
   --surface: #ffffff;
@@ -2144,7 +2144,7 @@ textarea::placeholder {
   opacity: 0.16;
 }
 
-.mm-pill-badge {
+.mm-hero-banner .mm-pill-badge {
   letter-spacing: 0.55px;
   font-size: 10.5px;
   padding: 4px 10px;
@@ -2153,19 +2153,19 @@ textarea::placeholder {
   color: #eef4ff;
   backdrop-filter: blur(6px);
 }
-.mm-pill-coral,
-.mm-pill-violet,
-.mm-pill-rose {
+.mm-hero-banner .mm-pill-coral,
+.mm-hero-banner .mm-pill-violet,
+.mm-hero-banner .mm-pill-rose {
   background: rgb(255 255 255 / 14%);
   color: #ffffff;
   border-color: rgb(255 255 255 / 22%);
 }
-.mm-pill-emerald {
+.mm-hero-banner .mm-pill-emerald {
   background: rgb(36 182 91 / 22%);
   color: #d6f7e3;
   border-color: rgb(36 182 91 / 38%);
 }
-.mm-pill-amber {
+.mm-hero-banner .mm-pill-amber {
   background: rgb(245 201 74 / 20%);
   color: #fff3cf;
   border-color: rgb(245 201 74 / 36%);

@@ -139,7 +139,7 @@ p {
   font-size: 13px;
 }
 .text-green {
-  color: var(--green);
+  color: var(--green-dark);
 }
 .mobile-only {
   display: none !important;
@@ -1144,7 +1144,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--green);
+  color: var(--green-dark);
   font-size: 11px;
   font-weight: 550;
 }
@@ -4245,7 +4245,7 @@ kbd {
 }
 .status-green {
   background: var(--green-light);
-  color: var(--green);
+  color: var(--green-dark);
 }
 .status-amber {
   background: var(--canvas);
@@ -7110,7 +7110,7 @@ textarea:focus-visible {
 }
 .status-green {
   background: var(--green-light);
-  color: var(--green);
+  color: var(--green-dark);
 }
 .status-amber {
   background: var(--amber-soft);
@@ -8020,7 +8020,7 @@ textarea:focus-visible {
   color: var(--coral-dark);
 }
 .stat-pillar-tag.tone-teal {
-  color: var(--teal-deep);
+  color: var(--green-dark);
 }
 .stat-pillar-tag.tone-violet {
   color: var(--violet-dark);
@@ -8542,7 +8542,7 @@ textarea:focus-visible {
 .health-vitals-drawer summary {
   font-weight: 700;
   cursor: pointer;
-  color: var(--teal-deep);
+  color: var(--green-dark);
   padding: 4px 0;
 }
 .health-vitals-input-grid {
@@ -8568,7 +8568,7 @@ textarea:focus-visible {
   font-size: 12.5px;
   font-weight: 600;
   background: var(--teal-light);
-  color: var(--teal-deep);
+  color: var(--green-dark);
   border: 1px solid var(--teal-soft);
 }
 .health-vital-chip.tone-violet {
@@ -9331,7 +9331,7 @@ textarea:focus-visible {
 }
 .mm-type-tag.tone-teal {
   background: var(--teal-light);
-  color: var(--teal-deep);
+  color: var(--green-dark);
 }
 
 .backup-empty-state {

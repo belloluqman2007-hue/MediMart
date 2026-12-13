@@ -124,6 +124,7 @@ test('invalid credentials show a safe inline error, then a valid login succeeds'
   await expectDashboard(page);
 });
 test('settings persist and an owner can create a limited staff account', async ({ page }) => {
+  test.setTimeout(45_000);
   await signIn(page);
   await page.goto('/#/settings');
   await page.getByLabel('Business name', { exact: true }).fill('MediMart browser test');
@@ -138,9 +139,16 @@ test('settings persist and an owner can create a limited staff account', async (
   await page.getByLabel('Email address', { exact: true }).fill(staff.email);
   await page.getByLabel('Role', { exact: true }).selectOption('cashier');
   await page.getByLabel('Initial password', { exact: true }).fill(staff.password);
-  await page.getByRole('button', { name: 'Create staff account' }).click();
+  const [created] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().endsWith('/api/staff') && response.request().method() === 'POST',
+    ),
+    page.getByRole('button', { name: 'Create staff account' }).click(),
+  ]);
+  expect(created.status()).toBe(201);
   await expect(page.locator('.toast[role="status"]')).toContainText(
     'Individual staff account created',
+    { timeout: 20_000 },
   );
 });
 test('an owner can add a product, receive a batch, and audit it in the stock ledger', async ({

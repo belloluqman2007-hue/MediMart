@@ -132,7 +132,8 @@ export class ApiClient {
         body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body),
         credentials: this.runtime.native ? 'omit' : 'same-origin',
         cache: 'no-store',
-        signal: AbortSignal.timeout(7000),
+        // The timeout also aborts response-body parsing; leave room for slower shop devices/network stacks.
+        signal: AbortSignal.timeout(15_000),
         redirect: 'error',
       });
     } catch {
