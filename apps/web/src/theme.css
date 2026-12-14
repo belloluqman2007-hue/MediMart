@@ -641,9 +641,6 @@ kbd {
 /* This file loads after styles.css, so the desktop sidebar offset above would otherwise undo the
    Phase 2 phone layout (which hides the sidebar behind the dock) and push every page 264px right. */
 @media (max-width: 760px) {
-  .sidebar {
-    display: none;
-  }
   .app-shell {
     min-height: 100dvh;
   }
