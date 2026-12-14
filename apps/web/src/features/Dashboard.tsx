@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   HeartPulse,
+  HelpCircle,
   Layers3,
   LockKeyhole,
   LogIn,
@@ -169,6 +170,9 @@ export function Dashboard() {
         description={`${date} · Live Naira (₦) ledger — sales, cash received, credit, COGS & stock separated cleanly.`}
         action={
           <div className="heading-buttons">
+            <a className="button button-secondary" href="/guides/medimart-user-guide.pdf" download>
+              <HelpCircle size={16} /> User guide
+            </a>
             {user ? (
               <>
                 {hasPermission(user.permissions, 'pos.access') && (

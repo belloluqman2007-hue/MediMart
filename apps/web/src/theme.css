@@ -337,6 +337,10 @@ textarea:focus-visible {
    -------------------------------------------------------------------------- */
 
 .sidebar {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
   width: var(--sidebar);
   background:
     radial-gradient(120% 42% at 0% 0%, rgb(22 117 209 / 32%), transparent 62%),
@@ -637,6 +641,12 @@ kbd {
 /* This file loads after styles.css, so the desktop sidebar offset above would otherwise undo the
    Phase 2 phone layout (which hides the sidebar behind the dock) and push every page 264px right. */
 @media (max-width: 760px) {
+  .sidebar {
+    display: none;
+  }
+  .app-shell {
+    min-height: 100dvh;
+  }
   .workspace-main {
     margin-left: 0;
   }
@@ -678,6 +688,8 @@ kbd {
 
 /* Mobile dock inherits the brand navy. */
 .mm-mobile-dock {
+  bottom: 0;
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
   background: rgb(255 255 255 / 96%);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--line);
@@ -737,7 +749,7 @@ kbd {
 .stat-card.stat-card-coral::before,
 .stat-card.stat-card-violet::before,
 .stat-card.stat-card-amber::before {
-  /* One 3px brand rule replaces the six competing colour bars of the old theme. */
+  /* Coordinated module accents: each surface retains its semantic colour. */
   content: '';
   position: absolute;
   inset: 0 0 auto 0;

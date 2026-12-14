@@ -33,6 +33,10 @@ const headerAliases: Record<string, (typeof productImportColumns)[number]> = {
   baseunit: 'baseUnit',
   expirytracked: 'expiryTracked',
   status: 'status',
+  openingstock: 'openingStock',
+  openingquantity: 'openingStock',
+  openingbatchnumber: 'openingBatchNumber',
+  openingexpirydate: 'openingExpiryDate',
 };
 
 function headerKey(value: string) {
