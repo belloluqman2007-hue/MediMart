@@ -227,3 +227,28 @@ export const navigation: NavigationItem[] = [
   },
 ];
 export const navigationGroups = [...new Set(navigation.map((item) => item.group))];
+
+/**
+ * The accent family for a route, consumed as `mm-theme-<name>` on the app shell and mapped to the
+ * `--theme-*` tokens in `theme.css`. Colours are fixed per module so the banner, tabs, sidebar
+ * highlight, dock, charts and headings of a screen always agree.
+ *
+ * Finance screens are matched before `/inventory` because purchases and suppliers are reachable
+ * both alone and through the inventory workspace — one screen, one colour, whichever door opens it.
+ */
+export function themeForPath(pathname: string): string {
+  if (pathname === '/') return 'dashboard';
+  if (pathname.startsWith('/pos')) return 'orange';
+  if (pathname.startsWith('/pharmacy')) return 'green';
+  if (pathname.startsWith('/mini-mart')) return 'amber';
+  if (/^\/(patients|consultations|prescriptions|dispensing|patient-reports)(\/|$)/.test(pathname))
+    return 'rose';
+  if (pathname.startsWith('/customers')) return 'teal';
+  if (pathname.startsWith('/backup-sync')) return 'cyan';
+  if (pathname.startsWith('/reports')) return 'indigo';
+  if (/^\/(expenses|cash-register|debts|purchases|suppliers|supplier)/.test(pathname))
+    return 'emerald';
+  if (/^\/inventory\/(purchases|suppliers|supplier)/.test(pathname)) return 'emerald';
+  if (pathname.startsWith('/inventory')) return 'purple';
+  return 'navy';
+}
