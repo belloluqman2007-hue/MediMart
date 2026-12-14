@@ -245,7 +245,10 @@ export function ProductImportPage() {
           <p className="muted small">
             <strong>name</strong> is the only required column. Prices are read as naira (
             <code>120.50</code>). <code>dosageForm</code> accepts everyday words — “tabs”, “caps”,
-            “syrup” — and is normalised. <code>expiryTracked</code> accepts yes/no.
+            “syrup” — and is normalised. <code>expiryTracked</code> accepts yes/no. Opening
+            inventory uses <code>openingStock</code> in the base unit; expiry-tracked products also
+            need
+            <code>openingBatchNumber</code> and <code>openingExpiryDate</code>.
           </p>
         </details>
         {parseErrors.length > 0 && (

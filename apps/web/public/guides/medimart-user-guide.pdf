@@ -1,0 +1,282 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Length 1737 >>
+stream
+BT
+/F1 18 Tf
+50 790 Td
+(MEDIMART | BELLO360 USER GUIDE) Tj
+/F1 9 Tf
+0 -24 Td
+/F1 11 Tf
+(1. Getting started and logging in) Tj
+0 -15 Td
+/F1 9 Tf
+(Open MediMart on the shop computer. Create the first owner only during setup using the private setup token, then remove that token. Sign in with your individual account; there are no default passwords.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(2. Dashboard navigation) Tj
+0 -15 Td
+/F1 9 Tf
+(Use the left sidebar on desktop or the bottom quick dock on phones. The dashboard summarizes permitted sales, inventory and financial activity. Select a module tile or navigation item to open it.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(3. User accounts and permissions) Tj
+0 -15 Td
+/F1 9 Tf
+(Owners and authorized administrators manage staff in Settings. Give each person an individual account and the minimum role needed. Changes to grants take effect on subsequent protected requests.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(4. Products and categories) Tj
+0 -15 Td
+/F1 9 Tf
+(Inventory > Products supports product details, SKU/barcode, units, costs, selling prices, category and expiry tracking. Create categories and units before importing if they do not already exist.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(5. Product import and export) Tj
+0 -15 Td
+/F1 9 Tf
+(Download the CSV template, fill one product per row, then preview and resolve every flagged row before applying. Prices are in naira. Opening stock uses openingStock in the base unit; expiry-tracked stock also requires openingBatchNumber and openingExpiryDate \(YYYY-MM-DD\). XLSX files support up to 5,000 rows.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+0 0 Td
+/F1 8 Tf
+(MediMart User Guide | Page 1 of 4) Tj
+ET
+endstream
+endobj
+3 0 obj
+<< /Type /Page /Parent 10 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 1 0 R >> >> /Contents 2 0 R >>
+endobj
+4 0 obj
+<< /Length 1505 >>
+stream
+BT
+/F1 18 Tf
+50 790 Td
+(MEDIMART | BELLO360 USER GUIDE) Tj
+/F1 9 Tf
+0 -24 Td
+/F1 11 Tf
+(6. Stock management) Tj
+0 -15 Td
+/F1 9 Tf
+(Use Stock receiving for subsequent deliveries and Adjustments for documented corrections. All quantities are integer base units; movements are ledgered and balances update atomically.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(7. Batch numbers and expiry dates) Tj
+0 -15 Td
+/F1 9 Tf
+(Expiry-tracked medicines require lot numbers and expiry dates on receipt. Review batches and use FEFO allocation; expired stock cannot be sold or dispensed.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(8. Purchases and suppliers) Tj
+0 -15 Td
+/F1 9 Tf
+(Create suppliers and purchase orders, then receive accepted goods against the order. Receiving updates stock and records batches; rejected goods do not increase stock.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(9. POS and sales) Tj
+0 -15 Td
+/F1 9 Tf
+(Open POS, scan or search products, review quantities and payments, then complete the sale. Receipts and sales history are available in Sales. Permissions govern discounts, voids and credit.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(10. Product units and partial-unit sales) Tj
+0 -15 Td
+/F1 9 Tf
+(Set conversion factors when configuring a product. Quantities are integer units; convert packs/cartons to base units using configured factors. Fractional stock is not supported.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+0 0 Td
+/F1 8 Tf
+(MediMart User Guide | Page 2 of 4) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 10 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 1 0 R >> >> /Contents 4 0 R >>
+endobj
+6 0 obj
+<< /Length 1661 >>
+stream
+BT
+/F1 18 Tf
+50 790 Td
+(MEDIMART | BELLO360 USER GUIDE) Tj
+/F1 9 Tf
+0 -24 Td
+/F1 11 Tf
+(11. Customers, patients and payments) Tj
+0 -15 Td
+/F1 9 Tf
+(Create customer profiles for sales and debts. Patient records and clinical notes are separate healthcare records with tighter permissions. Record payments through the relevant sale/debt workflow.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(12. Pharmacy and healthcare modules) Tj
+0 -15 Td
+/F1 9 Tf
+(Manage consultations, prescriptions and dispensing through the pharmacy/healthcare routes. Confirm patient identity, allergies, professional authorization and product expiry before dispensing.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(13. Branches and stock transfers) Tj
+0 -15 Td
+/F1 9 Tf
+(Use Settings/Branches to configure sites and assign staff. Transfer records do not move stock until the receiving branch confirms receipt. Each movement remains attributed to its branch.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(14. Reports and financial management) Tj
+0 -15 Td
+/F1 9 Tf
+(Reports separate revenue, cash collected, credit, purchases, expenses, COGS and stock valuation. Select the date range and export only when your role permits.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(15. USB backup and restoration) Tj
+0 -15 Td
+/F1 9 Tf
+(On Windows choose a detected removable drive as the USB destination in Backup & Sync; confirm free space and completion status. Never unplug during a write. Verify the backup before relying on it. Restore is staged and takes effect at the next application start.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+0 0 Td
+/F1 8 Tf
+(MediMart User Guide | Page 3 of 4) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 10 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 1 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<< /Length 1862 >>
+stream
+BT
+/F1 18 Tf
+50 790 Td
+(MEDIMART | BELLO360 USER GUIDE) Tj
+/F1 9 Tf
+0 -24 Td
+/F1 11 Tf
+(16. Cloud and Google Drive backup) Tj
+0 -15 Td
+/F1 9 Tf
+(Google Drive is optional and requires a Google OAuth client configured by the system owner. Connect through the consent flow, verify the account/status, then create or schedule a backup. Cloud restore verifies the download before staging it.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(17. Barcode scanners and receipt printers) Tj
+0 -15 Td
+/F1 9 Tf
+(USB/Bluetooth keyboard-wedge scanners enter codes into the focused POS field. Configure printers in the operating-system print dialog/profile; use the test-print action to validate paper size, margins and driver.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(18. Multiple monitors and hardware) Tj
+0 -15 Td
+/F1 9 Tf
+(Register operator/customer display workstations from Hardware. CCTV linkage stores recorder references and audit logs; it does not stream or record video. Power backup reports database integrity and configured equipment, not live battery telemetry.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(19. Settings and security) Tj
+0 -15 Td
+/F1 9 Tf
+(Use HTTPS for network deployments, unique accounts, strong passwords and least-privilege roles. Keep the database and backup folders protected. Do not share setup tokens or credentials.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+/F1 11 Tf
+(20. Troubleshooting) Tj
+0 -15 Td
+/F1 9 Tf
+(If a product is unavailable, check active status, branch stock, batch expiry and balance reconciliation. If import fails, read row/field issues and correct the file. If backups fail, confirm destination access/free space or internet/OAuth configuration. For stuck clients, reload after confirming unsent work is synchronized.) Tj
+0 -13 Td
+/F1 9 Tf
+() Tj
+0 -13 Td
+0 0 Td
+/F1 8 Tf
+(MediMart User Guide | Page 4 of 4) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 10 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 1 0 R >> >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R 9 0 R] /Count 4 >>
+endobj
+11 0 obj
+<< /Type /Catalog /Pages 10 0 R >>
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000015 00000 n 
+0000000085 00000 n 
+0000001874 00000 n 
+0000002001 00000 n 
+0000003558 00000 n 
+0000003685 00000 n 
+0000005398 00000 n 
+0000005525 00000 n 
+0000007439 00000 n 
+0000007566 00000 n 
+0000007642 00000 n 
+trailer
+<< /Size 12 /Root 11 0 R >>
+startxref
+7693
+%%EOF

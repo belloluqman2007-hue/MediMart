@@ -1540,6 +1540,57 @@ describe('bulk product import', () => {
     expect(count).toBe(1);
   });
 
+  it('imports opening stock into the batch ledger and branch/global balances', async () => {
+    const stamp = 'opening-import';
+    const response = await auth(owner, ownerSession).post('/api/products/import', {
+      rows: [
+        {
+          ...rows(stamp)[0]!,
+          openingStock: '24',
+          openingBatchNumber: 'OPEN-24',
+          openingExpiryDate: '2028-12-31',
+        },
+      ],
+      preview: false,
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const product = (
+      await db.all<{ id: string }>('SELECT id FROM products WHERE sku=?', [`ART-${stamp}`])
+    )[0]!;
+    expect(
+      (
+        await db.all<{ quantity: number }>(
+          'SELECT quantity FROM stock_balances WHERE product_id=?',
+          [product.id],
+        )
+      )[0]?.quantity,
+    ).toBe(24);
+    expect(
+      (
+        await db.all<{ quantity: number }>(
+          'SELECT quantity FROM branch_stock_balances WHERE product_id=?',
+          [product.id],
+        )
+      )[0]?.quantity,
+    ).toBe(24);
+    expect(
+      (
+        await db.all<{ quantity: number; movement_type: string }>(
+          'SELECT quantity,movement_type FROM stock_movements WHERE product_id=?',
+          [product.id],
+        )
+      )[0],
+    ).toMatchObject({ quantity: 24, movement_type: 'opening_stock' });
+    expect(
+      (
+        await db.all<{ quantity_remaining: number; batch_number: string }>(
+          'SELECT quantity_remaining,batch_number FROM product_batches WHERE product_id=?',
+          [product.id],
+        )
+      )[0],
+    ).toMatchObject({ quantity_remaining: 24, batch_number: 'OPEN-24' });
+  });
+
   it('skips existing products unless updating is requested', async () => {
     const stamp = 'apply1';
     // Each test runs against its own in-memory database, so seed the product here first.

@@ -12,6 +12,7 @@ import type { AuthContext } from '../auth';
 import { ApiError } from '../../errors';
 import { audit } from '../audit';
 import { assertPermission } from './common';
+import { resolveWriteBranch } from '../branch-access';
 import { createProductIn, productSearchText, updateProductIn } from './products';
 
 /**
@@ -47,6 +48,9 @@ type Resolution = {
   name: string;
   matchedOn: 'sku' | 'barcode' | 'name' | null;
   existingId: string | null;
+  openingQuantity: number;
+  openingBatchNumber: string | null;
+  openingExpiryDate: string | null;
   issues: ProductImportIssue[];
 };
 
@@ -272,6 +276,26 @@ async function resolveRow(
     note('status', `Unknown status "${row.status}"; the product will be active.`, 'warning');
 
   const existing = await findExisting(tx, row);
+  const opening = parsePositiveInt(row.openingStock);
+  if (opening === 'invalid' || (opening !== null && opening > 10_000_000))
+    note('openingStock', 'Opening stock must be a whole quantity from 0 to 10,000,000.');
+  const openingQuantity = typeof opening === 'number' ? opening : 0;
+  const openingBatchNumber = row.openingBatchNumber?.trim() || null;
+  const openingExpiryDate = row.openingExpiryDate?.trim() || null;
+  if (openingExpiryDate && !/^\d{4}-\d{2}-\d{2}$/.test(openingExpiryDate))
+    note('openingExpiryDate', 'Use YYYY-MM-DD for the opening batch expiry date.');
+  if (
+    openingQuantity > 0 &&
+    productType === 'medicine' &&
+    expiryTracked &&
+    (!openingBatchNumber || !openingExpiryDate)
+  )
+    note(
+      'openingBatchNumber',
+      'Expiry-tracked opening stock requires a batch number and expiry date.',
+    );
+  if (openingExpiryDate && openingExpiryDate < new Date().toISOString().slice(0, 10))
+    note('openingExpiryDate', 'Opening stock expiry date cannot be in the past.');
 
   const candidate = {
     name: row.name,
@@ -307,6 +331,9 @@ async function resolveRow(
     name: row.name,
     matchedOn: existing.matchedOn,
     existingId: existing.id,
+    openingQuantity,
+    openingBatchNumber,
+    openingExpiryDate,
     issues,
   };
 }
@@ -436,10 +463,105 @@ export async function importProducts(
        * every one of thousands of rows would be needless work — the authority was checked once, at
        * the top of this transaction, and the row rules still run in full.
        */
-      if (rows.find((row) => row.row === resolution.row)?.action === 'create')
-        await createProductIn(tx, auth, requestId, resolution.input);
-      else if (resolution.existingId && input.updateExisting)
-        await updateProductIn(tx, auth, requestId, resolution.existingId, resolution.input);
+      let productId = resolution.existingId;
+      const action = rows.find((row) => row.row === resolution.row)?.action;
+      if (action === 'create') {
+        const created = await createProductIn(tx, auth, requestId, resolution.input, {
+          recheckPermission: false,
+        });
+        productId = created.id;
+      } else if (resolution.existingId && input.updateExisting) {
+        await updateProductIn(tx, auth, requestId, resolution.existingId, resolution.input, {
+          recheckPermission: false,
+        });
+      }
+      if (productId && resolution.openingQuantity > 0 && action !== 'skip') {
+        await assertPermission(tx, auth, 'stock.receive');
+        const previousMovements = await tx.all<{ count: number }>(
+          'SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?',
+          [productId],
+        );
+        if (Number(previousMovements[0]?.count ?? 0) > 0)
+          throw new ApiError(
+            409,
+            'OPENING_STOCK_CLOSED',
+            `Row ${resolution.row}: opening stock can only be applied before any stock movement exists.`,
+          );
+        const balance = (
+          await tx.all<{ quantity: number }>(
+            'SELECT quantity FROM stock_balances WHERE product_id=?',
+            [productId],
+          )
+        )[0];
+        if (Number(balance?.quantity ?? 0) > 0)
+          throw new ApiError(
+            409,
+            'OPENING_STOCK_EXISTS',
+            `Row ${resolution.row}: opening stock cannot be applied to a product that already has stock.`,
+          );
+        const branchId = await resolveWriteBranch(tx, auth);
+        const now = new Date().toISOString();
+        const batchId = crypto.randomUUID();
+        const batchNumber =
+          resolution.openingBatchNumber ?? `OPEN-${productId.slice(0, 8).toUpperCase()}`;
+        const systemBatch = `MMB-${crypto.randomUUID().toUpperCase()}`;
+        await tx.run(
+          `INSERT INTO product_batches
+          (id,product_id,batch_number,system_batch_identifier,expiry_date,quantity_received,quantity_remaining,purchase_cost_kobo,created_by,updated_by,device_id)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+          [
+            batchId,
+            productId,
+            batchNumber,
+            systemBatch,
+            resolution.openingExpiryDate,
+            resolution.openingQuantity,
+            resolution.openingQuantity,
+            resolution.input.purchaseCostKobo,
+            auth.user.id,
+            auth.user.id,
+            auth.deviceId,
+          ],
+        );
+        await tx.run(
+          `INSERT INTO stock_balances(product_id,quantity,version,updated_at) VALUES(?,?,1,?)
+          ON CONFLICT(product_id) DO UPDATE SET quantity=excluded.quantity,version=stock_balances.version+1,updated_at=excluded.updated_at`,
+          [productId, resolution.openingQuantity, now],
+        );
+        await tx.run(
+          `INSERT INTO branch_stock_balances(branch_id,product_id,quantity,version,updated_at) VALUES(?,?,?,1,?)
+          ON CONFLICT(branch_id,product_id) DO UPDATE SET quantity=branch_stock_balances.quantity+excluded.quantity,version=branch_stock_balances.version+1,updated_at=excluded.updated_at`,
+          [branchId, productId, resolution.openingQuantity, now],
+        );
+        const movementId = crypto.randomUUID();
+        await tx.run(
+          `INSERT INTO stock_movements(id,product_id,batch_id,movement_type,quantity,previous_balance,new_balance,unit_cost_kobo,reason,user_id,device_id,created_at,branch_id)
+          VALUES(?,?,?,'opening_stock',?,?,?,?,?,?,?, ?,?)`,
+          [
+            movementId,
+            productId,
+            batchId,
+            resolution.openingQuantity,
+            Number(balance?.quantity ?? 0),
+            Number(balance?.quantity ?? 0) + resolution.openingQuantity,
+            resolution.input.purchaseCostKobo,
+            'Opening stock imported',
+            auth.user.id,
+            auth.deviceId,
+            now,
+            branchId,
+          ],
+        );
+        await audit(tx, {
+          action: 'stock.opening_stock',
+          actorId: auth.user.id,
+          deviceId: auth.deviceId,
+          requestId,
+          entityType: 'stock_movement',
+          entityId: movementId,
+          metadata: { productId, quantity: resolution.openingQuantity, imported: true, branchId },
+        });
+      }
     }
 
     report.id = runId;

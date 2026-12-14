@@ -650,6 +650,10 @@ export const productImportRowSchema = z.object({
   /** `yes`/`no`; defaults to yes for medicines. */
   expiryTracked: z.string().trim().max(8).optional(),
   status: z.string().trim().max(12).optional(),
+  /** Optional opening inventory in the product's base unit. */
+  openingStock: z.string().trim().max(16).optional(),
+  openingBatchNumber: z.string().trim().max(64).optional(),
+  openingExpiryDate: z.string().trim().max(10).optional(),
 });
 export type ProductImportRowInput = z.infer<typeof productImportRowSchema>;
 
@@ -729,11 +733,14 @@ export const productImportColumns = [
   'baseUnit',
   'expiryTracked',
   'status',
+  'openingStock',
+  'openingBatchNumber',
+  'openingExpiryDate',
 ] as const;
 export const productImportTemplate = [
-  'name,genericName,brand,sku,barcode,productType,category,dosageForm,strength,packSize,manufacturer,purchaseCostKobo,sellingPriceKobo,reorderLevel,baseUnit,expiryTracked,status',
-  'Paracetamol 500 mg Tablet,Paracetamol,Emzor,PCM-500-EMZ,6151100010019,medicine,Analgesics,tablet,500 mg,10,Emzor,50.00,100.00,20,tablet,yes,active',
-  'Amoxicillin 250 mg Capsule,Amoxicillin,,AMX-250,,medicine,Antibiotics,capsule,250 mg,10,,120.00,220.00,15,capsule,yes,active',
+  'name,genericName,brand,sku,barcode,productType,category,dosageForm,strength,packSize,manufacturer,purchaseCostKobo,sellingPriceKobo,reorderLevel,baseUnit,expiryTracked,status,openingStock,openingBatchNumber,openingExpiryDate',
+  'Paracetamol 500 mg Tablet,Paracetamol,Emzor,PCM-500-EMZ,6151100010019,medicine,Analgesics,tablet,500 mg,10,Emzor,50.00,100.00,20,tablet,yes,active,100,OPEN-PCM-01,2027-12-31',
+  'Amoxicillin 250 mg Capsule,Amoxicillin,,AMX-250,,medicine,Antibiotics,capsule,250 mg,10,,120.00,220.00,15,capsule,yes,active,0,,',
 ].join('\n');
 
 // --- Clinical addenda --------------------------------------------------------
