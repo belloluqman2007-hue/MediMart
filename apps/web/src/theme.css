@@ -2574,3 +2574,72 @@ textarea::placeholder {
 .drive-manual > .button {
   min-height: 32px;
 }
+
+/* ==========================================================================
+   Part 4 — app-wide spacing, padding and overflow safety.
+   Cards have no intrinsic padding: any raw text child needs the standard
+   21px gutter, headings must wrap instead of clipping, and search inputs
+   must be able to shrink below their intrinsic width.
+   ========================================================================== */
+
+/* Card headings wrap rather than overflow on narrow screens. (Page headings
+   wrap only in the phone pass below — desktop keeps its side-by-side layout.) */
+.card-heading {
+  flex-wrap: wrap;
+}
+.card-heading > * {
+  min-width: 0;
+}
+
+/* The search input's intrinsic width (size=20 ≈ 160px) must never force a
+   toolbar past the viewport — let it shrink and grow with its container. */
+.inventory-search input {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .inventory-search {
+    flex: 1 1 100%;
+  }
+  .heading-buttons {
+    flex-wrap: wrap;
+  }
+}
+
+/* Raw text children of a card get the standard gutter (cards are padding-less;
+   padded card flavours are excluded so they keep their own rhythm). */
+.card:not(.settings-card):not(.financial-pillar) > p {
+  margin-left: 21px;
+  margin-right: 21px;
+}
+.card:not(.settings-card):not(.financial-pillar) > p:first-child {
+  margin-top: 16px;
+}
+.card:not(.settings-card):not(.inventory-card) > p:last-child {
+  margin-bottom: 14px;
+}
+.card:not(.settings-card):not(.financial-pillar) > h2,
+.card:not(.settings-card):not(.financial-pillar) > h3 {
+  padding: 20px 21px 0;
+}
+
+/* Filter chips sit on the card's gutter, not flush against its border. */
+.card > .filter-chips {
+  margin: 16px 21px 12px;
+}
+
+/* A filter toolbar that opens the card needs breathing room at the top
+   (the shared rule gives it horizontal gutters and bottom spacing only). */
+.inventory-card > .inventory-filters:first-child {
+  padding-top: 16px;
+}
+
+/* Page-heading action buttons share the row and wrap instead of being
+   clipped by the heading's overflow. */
+.heading-action {
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .heading-action {
+    width: 100%;
+  }
+}

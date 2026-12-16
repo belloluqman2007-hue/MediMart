@@ -4168,6 +4168,13 @@ kbd {
   width: 100%;
   overflow-x: auto;
 }
+/* The small-screen overflow-wrap:anywhere on page containers is inherited by
+   table cells and would crush columns to one character per line. Cells wrap at
+   word boundaries instead and let the wrapper scroll horizontally. */
+.table-scroll th,
+.table-scroll td {
+  overflow-wrap: break-word;
+}
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -9469,7 +9476,7 @@ textarea:focus-visible {
 .hardware-grid {
   display: grid;
   gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
   align-items: start;
 }
 .hardware-grid > .card + .card {
@@ -9580,10 +9587,11 @@ p.hardware-warning {
   display: flex;
   gap: 8px;
   align-items: center;
-  margin-top: 10px;
+  margin: 10px 21px 16px;
 }
 .inline-field-row input {
   flex: 1;
+  min-width: 0;
 }
 .fieldset-reset {
   border: 0;
