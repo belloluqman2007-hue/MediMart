@@ -834,7 +834,8 @@ export function BackupSyncPage() {
                   value={selectedUsbDrive?.id ?? ''}
                   disabled={busy !== null}
                   onChange={(event) => {
-                    const next = usbDrives?.find((drive) => drive.id === event.target.value) ?? null;
+                    const next =
+                      usbDrives?.find((drive) => drive.id === event.target.value) ?? null;
                     setUsbDirectoryEdit(next ? `${next.path}/MediMart-backups` : null);
                   }}
                 >

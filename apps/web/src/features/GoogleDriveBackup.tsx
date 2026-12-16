@@ -427,8 +427,8 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
             </strong>
             <span>{status.lastErrorMessage ?? status.lastErrorCode}</span>
             <span className="small">
-              Nothing was lost: every snapshot stays on this computer, and queued uploads resume
-              as soon as {authExpired ? 'the account is reconnected' : 'the connection returns'}.
+              Nothing was lost: every snapshot stays on this computer, and queued uploads resume as
+              soon as {authExpired ? 'the account is reconnected' : 'the connection returns'}.
             </span>
           </div>
           {canManage && (

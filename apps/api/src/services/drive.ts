@@ -1180,9 +1180,16 @@ export async function uploadQueueItem(
     // Include the actual sha256 of the uploaded bytes in the Drive description, so the owner can
     // verify a manual download with `sha256sum` even without MediMart.
     const description = `MediMart backup. sha256=${checksum} created=${startedAt}. Restore it from MediMart → Backup & Sync.`;
-    const uploaded = await uploadFile(token, folderId, item.backupFileName, content, description, (sentBytes, totalBytes) => {
-      uploadProgress.set(item.id, { sentBytes, totalBytes });
-    });
+    const uploaded = await uploadFile(
+      token,
+      folderId,
+      item.backupFileName,
+      content,
+      description,
+      (sentBytes, totalBytes) => {
+        uploadProgress.set(item.id, { sentBytes, totalBytes });
+      },
+    );
     await recordUploadSuccess(ctx, item, auth, {
       checksum,
       sizeBytes: info.size,

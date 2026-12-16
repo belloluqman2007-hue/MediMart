@@ -16,7 +16,12 @@ import type { Database, SqlExecutor } from '@medimart/database';
 import { hasPermission, type BackupSummary } from '@medimart/shared';
 import { ApiError } from '../errors';
 import { audit } from './audit';
-import { assertEnoughSpace, assertUsbDestination, freeSpace, listRemovableDrives } from './usbdrives';
+import {
+  assertEnoughSpace,
+  assertUsbDestination,
+  freeSpace,
+  listRemovableDrives,
+} from './usbdrives';
 import type { AuthContext } from './auth';
 
 /**
@@ -444,8 +449,9 @@ export async function verifyBackupFile(path: string) {
     tableCounts: {} as Record<string, number>,
     createdAt: new Date().toISOString(),
   });
-  let db: Awaited<ReturnType<typeof import('@medimart/database/node').openNodeDatabaseReadonly>> | null =
-    null;
+  let db: Awaited<
+    ReturnType<typeof import('@medimart/database/node').openNodeDatabaseReadonly>
+  > | null = null;
   try {
     // Read-only on purpose: verification must not touch the bytes it is verifying.
     const opened = await import('@medimart/database/node').then((m) =>

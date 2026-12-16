@@ -1,4 +1,5 @@
 import { tmpdir } from 'node:os';
+import { delimiter } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../apps/api/src/errors';
 import {
@@ -50,7 +51,10 @@ describe('USB destination rules', () => {
       'USB_PATH_ABSOLUTE_REQUIRED',
     );
     // The path that would resolve against the server's working directory — the PC itself.
-    expectApiError(() => assertUsbDestination('./usb/backups', [usbDrive()]), 'USB_PATH_ABSOLUTE_REQUIRED');
+    expectApiError(
+      () => assertUsbDestination('./usb/backups', [usbDrive()]),
+      'USB_PATH_ABSOLUTE_REQUIRED',
+    );
   });
 
   it('accepts only paths inside a detected removable drive, with separator boundaries', () => {
@@ -86,7 +90,8 @@ describe('USB destination rules', () => {
   });
 
   it('honours the removable-root override for tests and sandboxes', async () => {
-    process.env.MEDIMART_USB_REMOVABLE_ROOTS = [tmpdir(), '/second/root'].join(':');
+    // Platform path delimiter: ':' on POSIX, ';' on Windows.
+    process.env.MEDIMART_USB_REMOVABLE_ROOTS = [tmpdir(), '/second/root'].join(delimiter);
     expect(envRemovableRoots()).toEqual([tmpdir(), '/second/root']);
     const drives = await listRemovableDrives();
     expect(drives).toHaveLength(1); // tmpdir exists, /second/root does not

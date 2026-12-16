@@ -84,9 +84,7 @@ async function linuxDrives(): Promise<UsbDrive[]> {
     if (!onRemovableRoot) continue;
     // /dev/sdb1 → sdb, /dev/nvme0n1p2 → nvme0n1, /dev/mmcblk0p1 → mmcblk0
     const disk =
-      /nvme\d+n\d+|mmcblk\d+/.exec(device)?.[0] ??
-      /^\/dev\/([a-z]+)\d*$/.exec(device)?.[1] ??
-      null;
+      /nvme\d+n\d+|mmcblk\d+/.exec(device)?.[0] ?? /^\/dev\/([a-z]+)\d*$/.exec(device)?.[1] ?? null;
     let removable = false;
     if (disk) {
       try {
