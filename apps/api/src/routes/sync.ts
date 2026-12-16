@@ -30,6 +30,7 @@ import {
   verifyBackupFile,
   BACKUP_FILE_PATTERN,
 } from '../services/backup';
+import { listRemovableDrives } from '../services/usbdrives';
 import type { ApiConfig } from '../config';
 import { join } from 'node:path';
 
@@ -202,6 +203,11 @@ export function registerSyncRoutes(
         databasePath: context.databasePath,
       }),
     );
+  });
+
+  /** Detected removable drives, so the UI can offer a picker instead of a raw path guess. */
+  app.get('/api/backups/usb/drives', ...guard('settings.view'), async (_req, res) => {
+    res.json({ platform: process.platform, drives: await listRemovableDrives() });
   });
 
   /** Phase 3: upload the verified snapshot to the configured cloud address. */

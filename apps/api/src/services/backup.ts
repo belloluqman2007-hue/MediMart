@@ -16,6 +16,7 @@ import type { Database, SqlExecutor } from '@medimart/database';
 import { hasPermission, type BackupSummary } from '@medimart/shared';
 import { ApiError } from '../errors';
 import { audit } from './audit';
+import { assertEnoughSpace, assertUsbDestination, freeSpace, listRemovableDrives } from './usbdrives';
 import type { AuthContext } from './auth';
 
 /**
@@ -431,34 +432,37 @@ export async function verifyBackupFile(path: string) {
   if (!info) throw new ApiError(404, 'BACKUP_NOT_FOUND', 'That backup file does not exist.');
   const content = await readFile(path);
   const checksum = checksumFile(content);
-  let db: Awaited<ReturnType<typeof import('@medimart/database/node').openNodeDatabase>>;
+  // An unreadable, non-SQLite, or mid-file-corrupted file is a failed verification, never a
+  // server error: every SqliteError from open through integrity_check lands here.
+  const failed = () => ({
+    fileName: basename(path),
+    checksum,
+    expectedChecksum: checksum,
+    integrityOk: false,
+    checksumOk: false,
+    migrationVersion: 0,
+    tableCounts: {} as Record<string, number>,
+    createdAt: new Date().toISOString(),
+  });
+  let db: Awaited<ReturnType<typeof import('@medimart/database/node').openNodeDatabaseReadonly>> | null =
+    null;
   try {
-    db = await import('@medimart/database/node').then((m) => m.openNodeDatabase(path));
-  } catch {
-    // An unreadable or non-SQLite file is a failed verification, not a server error.
-    return {
-      fileName: basename(path),
-      checksum,
-      expectedChecksum: checksum,
-      integrityOk: false,
-      checksumOk: false,
-      migrationVersion: 0,
-      tableCounts: {},
-      createdAt: new Date().toISOString(),
-    };
-  }
-  try {
-    const integrity = await db.all<Record<string, unknown>>('PRAGMA integrity_check');
+    // Read-only on purpose: verification must not touch the bytes it is verifying.
+    const opened = await import('@medimart/database/node').then((m) =>
+      m.openNodeDatabaseReadonly(path),
+    );
+    db = opened;
+    const integrity = await opened.all<Record<string, unknown>>('PRAGMA integrity_check');
     const integrityOk = Object.values(integrity[0] ?? {})[0] === 'ok';
     let tableCounts: Record<string, number> = {};
     let migrationVersionValue = 0;
     try {
-      tableCounts = await countTables(db);
-      migrationVersionValue = await migrationVersion(db);
+      tableCounts = await countTables(opened);
+      migrationVersionValue = await migrationVersion(opened);
     } catch {
       tableCounts = {};
     }
-    const foreignKeys = await db.all('PRAGMA foreign_key_check');
+    const foreignKeys = await opened.all('PRAGMA foreign_key_check');
     return {
       fileName: basename(path),
       checksum,
@@ -469,8 +473,10 @@ export async function verifyBackupFile(path: string) {
       tableCounts,
       createdAt: new Date().toISOString(),
     };
+  } catch {
+    return failed();
   } finally {
-    await db.close();
+    await db?.close().catch(() => undefined);
   }
 }
 
@@ -798,7 +804,16 @@ export async function createUsbBackup(options: {
   kind?: BackupRun['kind'];
   backupDirectory: string;
   databasePath: string;
-}): Promise<BackupSummary & { directory: string; manifestFile: string }> {
+}): Promise<
+  BackupSummary & {
+    directory: string;
+    manifestFile: string;
+    safeToRemove: boolean;
+    driveLabel: string;
+    remainingFreeBytes: number | null;
+    removalNote: string;
+  }
+> {
   const { db, auth, requestId, kind = 'manual' } = options;
   requirePermission(auth, 'settings.manage');
   if (options.databasePath === ':memory:')
@@ -808,18 +823,27 @@ export async function createUsbBackup(options: {
       'This server uses an in-memory database, so there is nothing durable to back up.',
     );
   const settings = await readBackupSettings(db);
-  const requested = options.directory ?? settings.usbDirectory ?? '';
-  if (!requested.trim())
+  const requested = (options.directory ?? settings.usbDirectory ?? '').trim();
+  if (!requested)
     throw new ApiError(
       400,
       'USB_DIRECTORY_REQUIRED',
       'Choose the USB drive folder before starting a USB backup.',
     );
+  // Absolute path on a detected removable drive — checked before anything is
+  // written. A relative or computer-local path must fail here, never resolve
+  // quietly onto this PC and then be reported as a USB backup.
+  const drives = await listRemovableDrives();
+  const drive = assertUsbDestination(requested, drives);
   const directory = resolveBackupDirectory(
     requested,
     options.backupDirectory,
     options.databasePath,
   );
+  // Refuse before staging: VACUUM INTO is about the size of the live database,
+  // and a copy that runs out of space mid-write leaves a truncated file.
+  const databaseInfo = await stat(options.databasePath);
+  assertEnoughSpace(drive, Math.ceil(databaseInfo.size * 1.2) + 16 * 1024 * 1024);
 
   const startedAt = new Date().toISOString();
   let staged: string | null = null;
@@ -893,6 +917,14 @@ export async function createUsbBackup(options: {
       note: directory,
       directory,
       manifestFile: USB_MANIFEST_NAME,
+      // Every byte is flushed by the time this returns, so the drive really is
+      // safe to remove — through the OS eject action, which nothing here claims
+      // to perform on the operator's behalf.
+      safeToRemove: true,
+      driveLabel: drive.label,
+      remainingFreeBytes: (await freeSpace(directory).catch(() => null))?.freeBytes ?? null,
+      removalNote:
+        'The backup is fully written. Use the operating system\u2019s \u201cEject\u201d / \u201cSafely remove hardware\u201d action before unplugging the drive.',
     };
   } catch (error) {
     if (staged) await rm(staged, { force: true }).catch(() => undefined);

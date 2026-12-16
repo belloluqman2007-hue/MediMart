@@ -2643,3 +2643,104 @@ textarea::placeholder {
     width: 100%;
   }
 }
+
+/* --- Part 3: Drive upload progress, reconnect banner, USB destination picker --- */
+
+/* Connection-level warning: expired auth or a failed operation, with the action that fixes it. */
+.drive-reconnect {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 4px 0 14px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--amber-light);
+  border: 1px solid var(--amber-border);
+  color: var(--text, #1e293b);
+  animation: mmSlideIn 260ms var(--ease-out) both;
+}
+.drive-reconnect > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--amber-rich, #b45309);
+}
+.drive-reconnect-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.drive-reconnect-copy strong {
+  font-size: 13px;
+}
+.drive-reconnect-copy span {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.drive-reconnect .btn {
+  flex: none;
+}
+
+/* Byte-level upload progress inside the queue table. */
+.drive-progress {
+  position: relative;
+  height: 8px;
+  min-width: 120px;
+  max-width: 240px;
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.drive-progress > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #0ea5e9, #2563eb);
+  border-radius: inherit;
+  transition: width 300ms var(--ease-out);
+}
+.drive-progress-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Detected-drive picker above the typed USB path. */
+.usb-drive-picker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.usb-drive-picker .input {
+  flex: 1;
+  min-width: 180px;
+}
+.usb-drive-picker .btn {
+  flex: none;
+}
+
+/* Verified safe-removal note after a successful USB run. */
+.usb-safe-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--green-light);
+  border: 1px solid var(--green-soft);
+  color: var(--green-dark);
+  font-size: 12.5px;
+  animation: mmSlideIn 260ms var(--ease-out) both;
+}
+.usb-safe-note > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.usb-safe-note span {
+  overflow-wrap: anywhere;
+}
