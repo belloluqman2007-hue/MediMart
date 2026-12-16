@@ -26,7 +26,7 @@ import {
   type SalesDashboardSummary,
 } from '@medimart/shared';
 import { useApp } from '../lib/context';
-import { navigation, navigationGroups } from '../lib/navigation';
+import { navigation, navigationGroups, themeForPath } from '../lib/navigation';
 import { errorMessage } from '../lib/api';
 import { Badge, Brand, Button, FoundationNote, Modal } from './ui';
 export function AppShell() {
@@ -116,6 +116,16 @@ export function AppShell() {
   useEffect(() => {
     document.title = `${current?.label || 'Workspace'} · MediMart`;
     window.scrollTo(0, 0);
+    // Keep the current module visible inside the scrollable rail: deep pages (Backup, Audit,
+    // Settings) sit below the fold of the nav column, and the highlight must be findable.
+    const nav = document.querySelector<HTMLElement>('.sidebar-nav');
+    const active = nav?.querySelector<HTMLElement>('.nav-item.active');
+    if (nav && active) {
+      const navBox = nav.getBoundingClientRect();
+      const itemBox = active.getBoundingClientRect();
+      if (itemBox.top < navBox.top || itemBox.bottom > navBox.bottom)
+        nav.scrollTop += itemBox.top - navBox.top - 12;
+    }
   }, [current?.label, location.pathname]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -164,32 +174,19 @@ export function AppShell() {
     `${item.label} ${item.group}`.toLowerCase().includes(search.toLowerCase()),
   );
   const path = location.pathname;
-  const pageTheme =
-    path === '/'
-      ? 'dashboard'
-      : path.startsWith('/pos') || path.startsWith('/customers')
-        ? 'coral'
-        : path.startsWith('/pharmacy') || path.startsWith('/inventory')
-          ? 'emerald'
-          : path.startsWith('/mini-mart')
-            ? 'amber'
-            : path.startsWith('/patients') ||
-                path.startsWith('/consultations') ||
-                path.startsWith('/prescriptions') ||
-                path.startsWith('/dispensing') ||
-                path.startsWith('/patient-reports')
-              ? 'violet'
-              : path.startsWith('/backup-sync')
-                ? 'teal'
-                : path.startsWith('/expenses') ||
-                    path.startsWith('/cash-register') ||
-                    path.startsWith('/debts') ||
-                    path.startsWith('/reports') ||
-                    path.startsWith('/purchases') ||
-                    path.startsWith('/suppliers') ||
-                    path.startsWith('/supplier-')
-                  ? 'ocean'
-                  : 'rose';
+  /**
+   * One accent family per module, applied to the page banner, tabs, sidebar highlight, dock,
+   * charts and section headings through the `--theme-*` tokens (see theme.css).
+   *
+   *   Dashboard blue · Pharmacy green · POS orange · Inventory purple · Customers teal ·
+   *   Finance emerald · Reports indigo · Backup cyan · Healthcare rose · Mini-Mart amber ·
+   *   Administration navy (brand default)
+   *
+   * Finance surfaces are matched before `/inventory` because purchasing and supplier screens are
+   * reachable both on their own and through the inventory workspace — the same screen must keep
+   * the same colour whichever door it is opened from.
+   */
+  const pageTheme = themeForPath(path);
   return (
     <div className={`app-shell mm-theme-${pageTheme}`}>
       <a

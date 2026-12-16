@@ -61,6 +61,8 @@
   --shadow-lg: 0 24px 48px -24px rgb(11 52 123 / 26%), 0 6px 16px -10px rgb(12 27 51 / 10%);
   --ring: 0 0 0 3px rgb(22 117 209 / 20%);
   --sidebar: 264px;
+  /* Height of the fixed Android bottom dock, so page content and toasts can clear it exactly. */
+  --dock-height: 62px;
 
   /* --- motion: short, eased, and always optional --- */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -69,30 +71,32 @@
   --speed: 200ms;
   --speed-slow: 320ms;
 
-  /* The legacy v0.8 multi-colour variables are re-pointed at the brand so that any surface still
-     using them (health cards, warehouse tones) joins the palette instead of fighting it. */
-  --coral: var(--navy);
-  --coral-bright: var(--blue);
-  --coral-dark: var(--navy-deep);
-  --coral-light: #eef4fd;
-  --coral-soft: #d8e6fa;
-  --violet: var(--navy);
-  --violet-dark: var(--navy-deep);
-  --violet-light: #eef4fd;
-  --violet-soft: #d8e6fa;
-  --ocean: var(--blue);
-  --ocean-dark: var(--navy);
-  --ocean-light: #eff6ff;
-  --ocean-soft: #d8e8fb;
-  --teal-deep: var(--green);
-  --teal-light: var(--green-light);
-  --teal-soft: var(--green-soft);
-  --amber-rich: var(--amber);
-  --amber-light: var(--amber-soft);
-  --amber-border: var(--gold-soft);
-  --rose: var(--red-deep, #a3211a);
-  --rose-light: var(--danger-soft);
-  --rose-soft: #fbd5d5;
+  /* The legacy v0.8 multi-colour variables keep their real hues (recovered from the original
+     palette, with text tones darkened to stay WCAG AA on white). Surfaces that still consume
+     them — health cards, warehouse tones, stat icons, quick actions — join the module palette
+     instead of collapsing into navy. */
+  --coral: #c2410c;
+  --coral-bright: #f97316;
+  --coral-dark: #9a3412;
+  --coral-light: #fff7ed;
+  --coral-soft: #fed7aa;
+  --violet: #7c3aed;
+  --violet-dark: #5b21b6;
+  --violet-light: #f5f3ff;
+  --violet-soft: #ddd6fe;
+  --ocean: #0369a1;
+  --ocean-dark: #075985;
+  --ocean-light: #f0f9ff;
+  --ocean-soft: #bae6fd;
+  --teal-deep: #0f766e;
+  --teal-light: #f0fdfa;
+  --teal-soft: #99f6e4;
+  --amber-rich: #b45309;
+  --amber-light: #fffbeb;
+  --amber-border: #fde68a;
+  --rose: #be123c;
+  --rose-light: #fff1f2;
+  --rose-soft: #fecdd3;
   --accent: var(--blue);
   --accent-soft: #dbeafe;
 }
@@ -426,6 +430,11 @@ textarea:focus-visible {
 
 .sidebar-nav {
   padding: 0 12px 14px;
+  /* The nav column is the only scrolling part of the rail: brand, switcher and the connection
+     footer stay put, the list scrolls under them, and the scroll never chains to the page. */
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
   scrollbar-color: rgb(255 255 255 / 18%) transparent;
 }
 .sidebar-nav::-webkit-scrollbar-thumb {
@@ -683,10 +692,11 @@ kbd {
   color: #fff;
 }
 
-/* Mobile dock inherits the brand navy. */
+/* Mobile dock: fixed to the viewport, clear of the Android system navigation bar. */
 .mm-mobile-dock {
   bottom: 0;
-  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  /* Base padding AND the gesture/3-button inset — never one or the other. */
+  padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
   background: rgb(255 255 255 / 96%);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--line);
@@ -695,10 +705,11 @@ kbd {
   color: var(--muted-soft);
 }
 .mm-dock-link.active {
-  color: var(--navy);
+  color: var(--theme-solid);
+  background: var(--theme-tint);
 }
 .mm-dock-link.active::before {
-  background: var(--navy);
+  background: var(--theme-solid);
 }
 
 /* --------------------------------------------------------------------------
@@ -740,36 +751,37 @@ kbd {
     transform var(--speed) var(--ease-out),
     box-shadow var(--speed) var(--ease-out);
 }
-.stat-card::before,
-.stat-card.stat-card-emerald::before,
-.stat-card.stat-card-teal::before,
-.stat-card.stat-card-coral::before,
-.stat-card.stat-card-violet::before,
-.stat-card.stat-card-amber::before {
-  /* Coordinated module accents: each surface retains its semantic colour. */
+.stat-card::before {
+  /* Default: the current module's colour. Toned cards below keep their own hue. */
   content: '';
   position: absolute;
   inset: 0 0 auto 0;
   height: 3px;
-  background: linear-gradient(90deg, var(--navy), var(--blue) 62%, var(--green));
+  background: var(--theme-grad);
   opacity: 0.92;
 }
-.stat-pillar-tag.tone-green,
-.stat-pillar-tag.tone-teal,
-.stat-pillar-tag.tone-violet {
-  color: var(--navy);
+/* Dashboard statistics stay individually coloured: revenue orange, cash teal, profit violet,
+   credit amber — the multi-colour rhythm the flat redesign removed. */
+.stat-card.stat-card-coral::before {
+  background: linear-gradient(90deg, #f97316, #ea580c);
 }
-.stat-pillar-tag.tone-coral,
-.stat-pillar-tag.tone-amber {
-  color: var(--green-dark);
+.stat-card.stat-card-teal::before {
+  background: linear-gradient(90deg, #14b8a6, #0f766e);
 }
-.stat-icon.coral,
-.stat-icon.violet,
-.stat-icon.amber,
-.stat-icon.rose {
-  background: var(--canvas-sunken);
-  color: var(--navy);
+.stat-card.stat-card-violet::before {
+  background: linear-gradient(90deg, #a855f7, #7c3aed);
 }
+.stat-card.stat-card-amber::before {
+  background: linear-gradient(90deg, #f59e0b, #d97706);
+}
+.stat-card.stat-card-emerald::before {
+  background: linear-gradient(90deg, #10b981, #047857);
+}
+.stat-card.stat-card-green::before {
+  background: linear-gradient(90deg, #22c55e, #118447);
+}
+/* Stat tags and icon tiles keep the per-tone colours defined in styles.css (coral, teal,
+   violet, amber, green) — they were flattened to navy here in the single-hue redesign. */
 .stat-card:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
@@ -958,7 +970,23 @@ textarea::placeholder {
 }
 
 .route-transition {
-  animation: mmPageIn 260ms var(--ease-out) both;
+  /*
+   * Opacity ONLY. The previous `mmPageIn` keyframes animated `transform`, and because this wrapper
+   * wraps the entire shell it became the containing block for every `position: fixed` descendant —
+   * on Windows the sidebar scrolled away with the page, and on Android the bottom dock pinned
+   * itself to the end of the document instead of the viewport. A crossfade carries the same
+   * "page changed" cue without ever creating a containing block.
+   */
+  animation: mmFadeIn 220ms var(--ease-out) backwards;
+}
+
+/*
+ * The slide-and-settle lives on the scrolling content instead, where nothing fixed is nested.
+ * `backwards` (not `both`) matters: once the animation finishes the element has no transform at
+ * all, so it can never become a containing block either.
+ */
+.page-content {
+  animation: mmPageIn 300ms var(--ease-out) backwards;
 }
 
 /* --------------------------------------------------------------------------
@@ -968,16 +996,18 @@ textarea::placeholder {
 .bar-fill,
 .progress-fill,
 .meter-fill {
-  background: linear-gradient(90deg, var(--navy), var(--blue));
+  /* `!important` because the legacy layer ships a fixed rainbow bar with `!important` of its
+     own; charts follow the module colour instead. */
+  background: var(--theme-grad) !important;
 }
 .progress-fill.is-success,
 .meter-fill.is-success {
   background: linear-gradient(90deg, var(--green-dark), #24b65b);
 }
 .health-nav a.active {
-  background: var(--navy);
+  background: var(--theme-solid);
   color: #fff;
-  box-shadow: 0 6px 16px -10px rgb(11 52 123 / 60%);
+  box-shadow: 0 6px 16px -10px rgb(var(--theme-accent-rgb) / 45%);
 }
 .health-section-card.tone-coral,
 .health-section-card.tone-violet,
@@ -986,6 +1016,18 @@ textarea::placeholder {
 .health-section-card.tone-teal,
 .health-section-card.tone-amber {
   border-top: 3px solid var(--blue);
+}
+.health-section-card.tone-coral {
+  border-top-color: #ea580c;
+}
+.health-section-card.tone-violet {
+  border-top-color: var(--violet);
+}
+.health-section-card.tone-ocean {
+  border-top-color: var(--ocean);
+}
+.health-section-card.tone-teal {
+  border-top-color: var(--teal-deep);
 }
 .health-section-card.tone-emerald {
   border-top-color: var(--green);
@@ -1003,14 +1045,7 @@ textarea::placeholder {
   color: #a9bfe2;
 }
 
-.mm-theme-coral .topbar,
-.mm-theme-emerald .topbar,
-.mm-theme-amber .topbar,
-.mm-theme-violet .topbar,
-.mm-theme-teal .topbar,
-.mm-theme-ocean .topbar,
-.mm-theme-rose .topbar,
-.mm-theme-dashboard .topbar {
+.app-shell .topbar {
   box-shadow: 0 1px 0 var(--line);
 }
 
@@ -2036,82 +2071,168 @@ textarea::placeholder {
 }
 
 /* ==========================================================================
-   Brand consolidation
+   Module colour system
    --------------------------------------------------------------------------
-   The Phase 2–8 layer themed each module with its own hue (coral, violet, rose,
-   teal, ocean, amber…). Eight competing accents is exactly the "too many
-   colours" the redesign has to remove, so every route theme is re-pointed here
-   at the four colours that exist in the MediMart / BELLO360 mark:
-   navy + blue, green, gold. Modules stay recognisable, the palette stays one.
+   Every module owns one coordinated accent family. The route theme class
+   (`mm-theme-<name>`, chosen in lib/navigation.ts → themeForPath) paints the
+   page banner, tabs, sidebar highlight, mobile dock, charts, section headings
+   and in-page primary actions through these tokens:
+
+     --theme-grad       vibrant 135° gradient — decorative surfaces only
+                        (ribbon, banner edge, stat accents, chart fills)
+     --theme-solid      AA-safe flat colour for white text (tabs, buttons)
+     --theme-tint       very light wash for banners and selected chips
+     --theme-border     matching hairline
+     --theme-ink        dark heading ink that stays legible on the tint
+     --theme-accent     bright tone that reads on the dark navy sidebar
+     --theme-accent-rgb "R G B" triple for rgba() highlights
+
+   Dashboard blue · Pharmacy green · POS orange · Inventory purple ·
+   Customers teal · Finance emerald · Reports indigo · Backup cyan ·
+   Healthcare rose · Mini-Mart amber · Administration navy (brand default)
    ========================================================================== */
 
 .app-shell {
-  --theme-grad: linear-gradient(135deg, var(--navy) 0%, var(--blue) 58%, var(--green) 130%);
-  --theme-solid: var(--navy);
-  --theme-tint: #eef3fb;
+  --theme-grad: linear-gradient(135deg, #2563eb 0%, #1675d1 55%, #0b347b 100%);
+  --theme-solid: #1675d1;
+  --theme-tint: #eff6ff;
+  --theme-border: #bfdbfe;
+  --theme-ink: #0b347b;
+  --theme-accent: #60a5fa;
+  --theme-accent-rgb: 96 165 250;
+}
+.app-shell.mm-theme-dashboard {
+  --theme-grad: linear-gradient(135deg, #2563eb 0%, #1675d1 55%, #0b347b 100%);
+  --theme-solid: #1675d1;
+  --theme-tint: #eff6ff;
+  --theme-border: #bfdbfe;
+  --theme-ink: #0b347b;
+  --theme-accent: #60a5fa;
+  --theme-accent-rgb: 96 165 250;
+}
+/* Administration, settings and any unmatched screen keep the brand navy. */
+.app-shell.mm-theme-navy {
+  --theme-grad: linear-gradient(135deg, #1675d1 0%, #0b347b 60%, #082b70 100%);
+  --theme-solid: #0b347b;
+  --theme-tint: #eef4fd;
   --theme-border: #c9d9ee;
-  --theme-ink: var(--navy-deep);
+  --theme-ink: #0a2b66;
+  --theme-accent: #93c5fd;
+  --theme-accent-rgb: 147 197 253;
 }
-.app-shell.mm-theme-coral,
-.app-shell.mm-theme-rose {
-  --theme-grad: linear-gradient(135deg, var(--navy-deep) 0%, var(--navy) 55%, var(--blue) 100%);
-  --theme-solid: var(--navy);
-  --theme-tint: #edf2fa;
-  --theme-border: #c6d6ec;
-  --theme-ink: var(--navy-deep);
+/* Pharmacy */
+.app-shell.mm-theme-green {
+  --theme-grad: linear-gradient(135deg, #22c55e 0%, #118447 55%, #065f46 100%);
+  --theme-solid: #118447;
+  --theme-tint: #f0fdf4;
+  --theme-border: #bbf7d0;
+  --theme-ink: #065f46;
+  --theme-accent: #86efac;
+  --theme-accent-rgb: 134 239 172;
 }
-.app-shell.mm-theme-emerald,
+/* Point of Sale / sales */
+.app-shell.mm-theme-orange {
+  --theme-grad: linear-gradient(135deg, #f97316 0%, #ea580c 55%, #c2410c 100%);
+  --theme-solid: #c2410c;
+  --theme-tint: #fff7ed;
+  --theme-border: #fed7aa;
+  --theme-ink: #7c2d12;
+  --theme-accent: #fdba74;
+  --theme-accent-rgb: 253 186 116;
+}
+/* Inventory */
+.app-shell.mm-theme-purple {
+  --theme-grad: linear-gradient(135deg, #a855f7 0%, #9333ea 55%, #7e22ce 100%);
+  --theme-solid: #9333ea;
+  --theme-tint: #faf5ff;
+  --theme-border: #e9d5ff;
+  --theme-ink: #581c87;
+  --theme-accent: #d8b4fe;
+  --theme-accent-rgb: 216 180 254;
+}
+/* Customers */
 .app-shell.mm-theme-teal {
-  --theme-grad: linear-gradient(135deg, var(--green-dark) 0%, var(--green) 60%, var(--blue) 135%);
-  --theme-solid: var(--green-dark);
-  --theme-tint: #edf7f1;
-  --theme-border: #c7e4d2;
-  --theme-ink: #075e2d;
+  --theme-grad: linear-gradient(135deg, #14b8a6 0%, #0f766e 55%, #115e59 100%);
+  --theme-solid: #0f766e;
+  --theme-tint: #f0fdfa;
+  --theme-border: #99f6e4;
+  --theme-ink: #134e4a;
+  --theme-accent: #5eead4;
+  --theme-accent-rgb: 94 234 212;
 }
+/* Finance */
+.app-shell.mm-theme-emerald {
+  --theme-grad: linear-gradient(135deg, #10b981 0%, #047857 55%, #065f46 100%);
+  --theme-solid: #047857;
+  --theme-tint: #ecfdf5;
+  --theme-border: #a7f3d0;
+  --theme-ink: #064e3b;
+  --theme-accent: #6ee7b7;
+  --theme-accent-rgb: 110 231 183;
+}
+/* Reports */
+.app-shell.mm-theme-indigo {
+  --theme-grad: linear-gradient(135deg, #6366f1 0%, #4f46e5 55%, #4338ca 100%);
+  --theme-solid: #4f46e5;
+  --theme-tint: #eef2ff;
+  --theme-border: #c7d2fe;
+  --theme-ink: #312e81;
+  --theme-accent: #a5b4fc;
+  --theme-accent-rgb: 165 180 252;
+}
+/* Backup and Sync */
+.app-shell.mm-theme-cyan {
+  --theme-grad: linear-gradient(135deg, #06b6d4 0%, #0891b2 55%, #0e7490 100%);
+  --theme-solid: #0e7490;
+  --theme-tint: #ecfeff;
+  --theme-border: #a5f3fc;
+  --theme-ink: #155e75;
+  --theme-accent: #67e8f9;
+  --theme-accent-rgb: 103 232 249;
+}
+/* Healthcare */
+.app-shell.mm-theme-rose {
+  --theme-grad: linear-gradient(135deg, #f43f5e 0%, #e11d48 55%, #be123c 100%);
+  --theme-solid: #e11d48;
+  --theme-tint: #fff1f2;
+  --theme-border: #fecdd3;
+  --theme-ink: #9f1239;
+  --theme-accent: #fda4af;
+  --theme-accent-rgb: 253 164 175;
+}
+/* Mini-Mart */
 .app-shell.mm-theme-amber {
-  --theme-grad: linear-gradient(135deg, var(--gold-deep) 0%, var(--gold) 88%);
-  --theme-solid: var(--gold-deep);
-  --theme-tint: #fdf7e4;
-  --theme-border: #f2e0ad;
-  --theme-ink: #7a4a06;
-}
-.app-shell.mm-theme-violet {
-  --theme-grad: linear-gradient(135deg, var(--navy) 0%, var(--blue) 62%, var(--green) 118%);
-  --theme-solid: var(--blue);
-  --theme-tint: #eff5fc;
-  --theme-border: #c9dcf1;
-  --theme-ink: var(--navy-deep);
-}
-.app-shell.mm-theme-ocean {
-  --theme-grad: linear-gradient(135deg, var(--blue) 0%, var(--navy) 72%);
-  --theme-solid: var(--blue);
-  --theme-tint: #eef5fd;
-  --theme-border: #c5dcf5;
-  --theme-ink: var(--navy-deep);
+  --theme-grad: linear-gradient(135deg, #f59e0b 0%, #d97706 55%, #b45309 100%);
+  --theme-solid: #b45309;
+  --theme-tint: #fffbeb;
+  --theme-border: #fde68a;
+  --theme-ink: #78350f;
+  --theme-accent: #fcd34d;
+  --theme-accent-rgb: 252 211 77;
 }
 
-/* The accent ribbon under the topbar: one thin brand rule instead of a loud stripe. */
+/* The accent ribbon under the topbar: one thin rule in the module's colour. */
 .topbar::after {
-  background: linear-gradient(90deg, var(--navy), var(--blue) 45%, var(--green) 80%, var(--gold));
-  opacity: 0.55;
+  background: var(--theme-grad);
+  opacity: 0.85;
 }
 
-/* Page banner: white card with a brand edge, not a coloured wash. */
+/* Page banner: a soft wash of the module colour with a matching hairline. */
 .page-heading {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: linear-gradient(135deg, #ffffff 0%, var(--theme-tint) 100%);
+  border: 1px solid var(--theme-border);
   border-radius: 16px;
   box-shadow: var(--shadow-xs);
   padding: 20px 24px;
 }
 .page-heading::before {
-  width: 4px;
-  border-radius: 4px 0 0 4px;
+  width: 5px;
+  border-radius: 5px 0 0 5px;
   background: var(--theme-grad);
 }
 .page-heading .eyebrow {
   background: transparent;
-  color: var(--muted) !important;
+  color: var(--theme-ink) !important;
   padding: 0 0 4px;
   letter-spacing: 1.4px;
   font-size: 10px;
@@ -2120,6 +2241,7 @@ textarea::placeholder {
 .page-heading h1 {
   font-size: 23px;
   letter-spacing: -0.3px;
+  color: var(--theme-ink);
 }
 .page-heading p {
   font-size: 12.5px;
@@ -2315,11 +2437,12 @@ textarea::placeholder {
   color: var(--muted-soft);
   flex-shrink: 0;
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .toast {
     right: 12px;
     left: 12px;
-    bottom: 12px;
+    /* Rest above the fixed dock instead of hiding behind it. */
+    bottom: calc(var(--dock-height) + env(safe-area-inset-bottom, 0px) + 12px);
     max-width: none;
   }
 }
@@ -2450,4 +2573,195 @@ textarea::placeholder {
 }
 .drive-manual > .button {
   min-height: 32px;
+}
+
+/* ==========================================================================
+   Part 4 — app-wide spacing, padding and overflow safety.
+   Cards have no intrinsic padding: any raw text child needs the standard
+   21px gutter, headings must wrap instead of clipping, and search inputs
+   must be able to shrink below their intrinsic width.
+   ========================================================================== */
+
+/* Card headings wrap rather than overflow on narrow screens. (Page headings
+   wrap only in the phone pass below — desktop keeps its side-by-side layout.) */
+.card-heading {
+  flex-wrap: wrap;
+}
+.card-heading > * {
+  min-width: 0;
+}
+
+/* The search input's intrinsic width (size=20 ≈ 160px) must never force a
+   toolbar past the viewport — let it shrink and grow with its container. */
+.inventory-search input {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .inventory-search {
+    flex: 1 1 100%;
+  }
+  .heading-buttons {
+    flex-wrap: wrap;
+  }
+}
+
+/* Raw text children of a card get the standard gutter (cards are padding-less;
+   padded card flavours are excluded so they keep their own rhythm). */
+.card:not(.settings-card):not(.financial-pillar) > p {
+  margin-left: 21px;
+  margin-right: 21px;
+}
+.card:not(.settings-card):not(.financial-pillar) > p:first-child {
+  margin-top: 16px;
+}
+.card:not(.settings-card):not(.inventory-card) > p:last-child {
+  margin-bottom: 14px;
+}
+.card:not(.settings-card):not(.financial-pillar) > h2,
+.card:not(.settings-card):not(.financial-pillar) > h3 {
+  padding: 20px 21px 0;
+}
+
+/* Filter chips sit on the card's gutter, not flush against its border. */
+.card > .filter-chips {
+  margin: 16px 21px 12px;
+}
+
+/* A filter toolbar that opens the card needs breathing room at the top
+   (the shared rule gives it horizontal gutters and bottom spacing only). */
+.inventory-card > .inventory-filters:first-child {
+  padding-top: 16px;
+}
+
+/* Page-heading action buttons share the row and wrap instead of being
+   clipped by the heading's overflow. */
+.heading-action {
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .heading-action {
+    width: 100%;
+  }
+}
+
+/* --- Part 3: Drive upload progress, reconnect banner, USB destination picker --- */
+
+/* Connection-level warning: expired auth or a failed operation, with the action that fixes it. */
+.drive-reconnect {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 4px 0 14px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--amber-light);
+  border: 1px solid var(--amber-border);
+  color: var(--text, #1e293b);
+  animation: mmSlideIn 260ms var(--ease-out) both;
+}
+.drive-reconnect > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--amber-rich, #b45309);
+}
+.drive-reconnect-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.drive-reconnect-copy strong {
+  font-size: 13px;
+}
+.drive-reconnect-copy span {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.drive-reconnect .btn {
+  flex: none;
+}
+
+/* Byte-level upload progress inside the queue table. */
+.drive-progress {
+  position: relative;
+  height: 8px;
+  min-width: 120px;
+  max-width: 240px;
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.drive-progress > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #0ea5e9, #2563eb);
+  border-radius: inherit;
+  transition: width 300ms var(--ease-out);
+}
+.drive-progress-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Detected-drive picker above the typed USB path. */
+.usb-drive-picker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.usb-drive-picker .input {
+  flex: 1;
+  min-width: 180px;
+}
+.usb-drive-picker .btn {
+  flex: none;
+}
+
+/* Verified safe-removal note after a successful USB run. */
+.usb-safe-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--green-light);
+  border: 1px solid var(--green-soft);
+  color: var(--green-dark);
+  font-size: 12.5px;
+  animation: mmSlideIn 260ms var(--ease-out) both;
+}
+.usb-safe-note > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.usb-safe-note span {
+  overflow-wrap: anywhere;
+}
+
+/* --- Part 5: motion polish -------------------------------------------------
+   Everything else (route fade, card lift, button press, nav slide, chart bars,
+   toast/slide-in, skeleton shimmer, spinners, reduced-motion kill-switch) is
+   already in place; dialogs were the one surface that snapped open instantly. */
+@keyframes mmModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.modal[open] {
+  animation: mmModalIn 220ms var(--ease-out) both;
+}
+.modal::backdrop {
+  animation: mmFadeIn 200ms ease both;
 }

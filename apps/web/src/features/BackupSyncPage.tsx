@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -63,6 +63,16 @@ type BackupSettings = {
   cloudLastRunAt: string | null;
   usbDirectory: string | null;
   usbLastRunAt: string | null;
+};
+
+/** One removable drive as the destination picker shows it (from GET /api/backups/usb/drives). */
+type UsbDriveOption = {
+  id: string;
+  path: string;
+  label: string;
+  freeBytes: number;
+  totalBytes: number;
+  source: string;
 };
 
 type BackupRun = {
@@ -175,6 +185,60 @@ export function BackupSyncPage() {
   const cloudUrl = cloudDraft.url ?? backups?.settings.cloudUrl ?? '';
   const cloudIntervalHours = cloudDraft.intervalHours ?? backups?.settings.cloudIntervalHours ?? 24;
   const usbDirectory = usbDirectoryEdit ?? backups?.settings.usbDirectory ?? '';
+  /*
+   * Detected removable drives for the destination picker. The server scans on demand so an
+   * unplugged drive disappears from the list instead of lingering as a stale target, and a
+   * permission or scan failure degrades to a plain message — the typed path still works.
+   */
+  const [usbDrives, setUsbDrives] = useState<UsbDriveOption[] | null>(null);
+  const [usbDrivesError, setUsbDrivesError] = useState<string | null>(null);
+  const [usbScanBusy, setUsbScanBusy] = useState(false);
+  /** The safe-removal note from the last successful USB run, kept visible until the next one. */
+  const [usbOutcome, setUsbOutcome] = useState<string | null>(null);
+  const loadUsbDrives = useCallback(async () => {
+    try {
+      const result = await api.request<{ platform: string; drives: UsbDriveOption[] }>(
+        '/api/backups/usb/drives',
+      );
+      setUsbDrives(result.drives);
+      setUsbDrivesError(null);
+    } catch (caught) {
+      setUsbDrivesError(errorMessage(caught));
+    } finally {
+      setUsbScanBusy(false);
+    }
+  }, [api]);
+  // The initial scan runs silently; only the Scan button shows its own busy state.
+  // Settles in promise callbacks (like useAsync) so no state is written during the effect itself.
+  useEffect(() => {
+    let active = true;
+    void api
+      .request<{ platform: string; drives: UsbDriveOption[] }>('/api/backups/usb/drives')
+      .then(
+        (result) => {
+          if (!active) return;
+          setUsbDrives(result.drives);
+          setUsbDrivesError(null);
+        },
+        (caught: unknown) => {
+          if (active) setUsbDrivesError(errorMessage(caught));
+        },
+      )
+      .finally(() => {
+        if (active) setUsbScanBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api]);
+  /** The drive the current path sits on, so the picker and the free-space line agree. */
+  const selectedUsbDrive =
+    usbDrives?.find(
+      (drive) =>
+        usbDirectory === drive.path ||
+        usbDirectory.startsWith(`${drive.path}/`) ||
+        usbDirectory.startsWith(`${drive.path}\\`),
+    ) ?? null;
   const [verifyResult, setVerifyResult] = useState<{
     fileName: string;
     ok: boolean;
@@ -317,14 +381,28 @@ export function BackupSyncPage() {
   async function runUsbBackup() {
     setBusy('usb');
     setError(null);
+    setUsbOutcome(null);
     try {
-      const created = await api.request<BackupSummary & { directory: string }>(
-        '/api/backups/usb',
-        'POST',
-        usbDirectory.trim() ? { directory: usbDirectory.trim() } : {},
+      const created = await api.request<
+        BackupSummary & {
+          directory: string;
+          safeToRemove: boolean;
+          driveLabel: string;
+          remainingFreeBytes: number | null;
+          removalNote: string;
+        }
+      >('/api/backups/usb', 'POST', usbDirectory.trim() ? { directory: usbDirectory.trim() } : {});
+      setUsbOutcome(
+        created.safeToRemove
+          ? `${created.removalNote} ${created.driveLabel} now has ${bytes(
+              created.remainingFreeBytes ?? 0,
+            )} free.`
+          : `USB backup set updated in place at ${created.directory} (${bytes(created.sizeBytes)}).`,
       );
       notify(
-        `USB backup set updated in place at ${created.directory} (${bytes(created.sizeBytes)}).`,
+        created.safeToRemove
+          ? `USB backup verified on ${created.driveLabel}.`
+          : `USB backup set updated in place at ${created.directory} (${bytes(created.sizeBytes)}).`,
         'success',
       );
       await load();
@@ -747,14 +825,60 @@ export function BackupSyncPage() {
             <h3 className="small eyebrow">USB / flash drive</h3>
             <Field
               label="Drive folder"
-              hint="The folder on the plugged-in drive that holds the backup set."
+              hint="Pick the plugged-in drive below, or type the full path on the drive yourself. The backup only ever lands on a detected removable drive."
             >
+              <div className="usb-drive-picker">
+                <select
+                  className="input"
+                  aria-label="Detected removable drive"
+                  value={selectedUsbDrive?.id ?? ''}
+                  disabled={busy !== null}
+                  onChange={(event) => {
+                    const next =
+                      usbDrives?.find((drive) => drive.id === event.target.value) ?? null;
+                    setUsbDirectoryEdit(next ? `${next.path}/MediMart-backups` : null);
+                  }}
+                >
+                  <option value="">
+                    {usbDrives && usbDrives.length > 0
+                      ? 'Choose a detected drive…'
+                      : 'No removable drive detected'}
+                  </option>
+                  {usbDrives?.map((drive) => (
+                    <option key={drive.id} value={drive.id}>
+                      {drive.label} — {drive.path} ({bytes(drive.freeBytes)} free)
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variant="ghost"
+                  disabled={busy !== null || usbScanBusy}
+                  onClick={() => {
+                    setUsbScanBusy(true);
+                    void loadUsbDrives();
+                  }}
+                >
+                  <RefreshCw size={14} className={usbScanBusy ? 'spin' : undefined} /> Scan
+                </Button>
+              </div>
               <input
                 className="input"
                 value={usbDirectory}
                 placeholder="/media/usb/medimart-backups"
                 onChange={(event) => setUsbDirectoryEdit(event.target.value)}
               />
+              {(usbDrivesError || (usbDrives && usbDrives.length === 0)) && (
+                <p className="small muted" role="status">
+                  {usbDrivesError ??
+                    'Plug the drive in, wait a moment, then press Scan. A folder on this computer is refused.'}
+                </p>
+              )}
+              {selectedUsbDrive && (
+                <p className="small muted">
+                  {selectedUsbDrive.label}: {bytes(selectedUsbDrive.freeBytes)} free of{' '}
+                  {bytes(selectedUsbDrive.totalBytes)}.
+                </p>
+              )}
             </Field>
             <dl className="backup-stat-list">
               <div className="backup-stat-tile tone-teal">
@@ -793,6 +917,12 @@ export function BackupSyncPage() {
                   <RotateCcw size={14} /> Restore from USB
                 </Button>
               </div>
+            )}
+            {usbOutcome && (
+              <p className="usb-safe-note" role="status">
+                <ShieldCheck size={15} />
+                <span>{usbOutcome}</span>
+              </p>
             )}
           </div>
         </div>

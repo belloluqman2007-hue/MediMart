@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
@@ -22,6 +22,10 @@ import type { ApiConfig } from '../apps/api/src/config';
  */
 
 const workDir = mkdtempSync(join(tmpdir(), 'medimart-phase3-'));
+// The removable-drive rule is exactly what this suite exercises: point the detector at this
+// test's own root so the temp folder plays the part of a plugged-in drive, and everything
+// outside it stays "not a removable drive" for the rejection cases below.
+process.env.MEDIMART_USB_REMOVABLE_ROOTS = workDir;
 const backupDir = join(workDir, 'backups');
 const usbDir = join(workDir, 'usb');
 const freshDatabase = () => join(workDir, `central-${randomUUID()}.sqlite`);
@@ -682,6 +686,43 @@ describe.skipIf(process.platform === 'win32')(
       expect(requestFile.source).toBe('usb');
       rmSync(`${databasePath}.restore-request`, { force: true });
       rmSync(`${databasePath}.restore-pending`, { force: true });
+    });
+
+    it('lists removable drives for the destination picker and refuses paths off them', async () => {
+      // The picker's data source: platform plus every detected drive with its free space.
+      const drives = await auth(owner, ownerSession).get('/api/backups/usb/drives');
+      expect(drives.status, JSON.stringify(drives.body)).toBe(200);
+      expect(drives.body.platform).toBe(process.platform);
+      const listed = drives.body.drives as { path: string; freeBytes: number; label: string }[];
+      expect(listed.some((entry) => entry.path === resolve(workDir))).toBe(true);
+      expect(listed[0]!.freeBytes).toBeGreaterThan(0);
+      expect(listed[0]!.label).toBeTruthy();
+
+      // A relative path is refused outright: resolving it against the server's working
+      // directory is exactly how a "USB" backup silently lands on this computer.
+      const relative = await auth(owner, ownerSession).post('/api/backups/usb', {
+        directory: 'backups-on-this-pc',
+      });
+      expect(relative.status).toBe(400);
+      expect(relative.body.error.code).toBe('USB_PATH_ABSOLUTE_REQUIRED');
+      expect(existsSync(join(process.cwd(), 'backups-on-this-pc'))).toBe(false);
+
+      // An absolute path that is not on a removable drive is refused just as loudly,
+      // whether or not the folder exists.
+      const local = await auth(owner, ownerSession).post('/api/backups/usb', {
+        directory: join(tmpdir(), 'medimart-not-a-drive'),
+      });
+      expect(local.status).toBe(400);
+      expect(local.body.error.code).toBe('USB_DESTINATION_NOT_REMOVABLE');
+
+      // The happy path reports what the operator needs to remove the drive safely.
+      const happy = await auth(owner, ownerSession).post('/api/backups/usb', { directory: usbDir });
+      expect(happy.status, JSON.stringify(happy.body)).toBe(201);
+      expect(happy.body.safeToRemove).toBe(true);
+      expect(happy.body.driveLabel).toBeTruthy();
+      expect(typeof happy.body.remainingFreeBytes).toBe('number');
+      expect(happy.body.remainingFreeBytes).toBeGreaterThan(0);
+      expect(String(happy.body.removalNote)).toContain('Eject');
     });
 
     it('refuses a USB or cloud restore when the staged copy fails integrity checks', async () => {

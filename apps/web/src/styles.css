@@ -3019,6 +3019,9 @@ kbd {
       visibility 0.22s;
     visibility: hidden;
     box-shadow: 10px 0 45px rgb(15 23 42 / 0.078);
+    /* The drawer and its scrim must sit ABOVE the bottom dock (z-index 45) so an open menu
+       covers it instead of letting dock buttons shine through the overlay. */
+    z-index: 60;
   }
   .sidebar.is-open {
     transform: translateX(0);
@@ -3027,7 +3030,7 @@ kbd {
   .sidebar-scrim {
     position: fixed;
     inset: 0;
-    z-index: 39;
+    z-index: 55;
     background: rgb(15 23 42 / 0.4);
     backdrop-filter: blur(2px);
   }
@@ -4164,6 +4167,13 @@ kbd {
 .table-scroll {
   width: 100%;
   overflow-x: auto;
+}
+/* The small-screen overflow-wrap:anywhere on page containers is inherited by
+   table cells and would crush columns to one character per line. Cells wrap at
+   word boundaries instead and let the wrapper scroll horizontally. */
+.table-scroll th,
+.table-scroll td {
+  overflow-wrap: break-word;
 }
 .data-table {
   width: 100%;
@@ -5899,20 +5909,25 @@ kbd {
   color: var(--green-soft);
 }
 .sidebar .nav-item.active {
-  background: linear-gradient(90deg, rgb(20 184 166 / 26%), rgb(20 184 166 / 10%));
+  /* The highlight takes the current module's accent so the rail always agrees with the page. */
+  background: linear-gradient(
+    90deg,
+    rgb(var(--theme-accent-rgb) / 26%),
+    rgb(var(--theme-accent-rgb) / 10%)
+  );
   color: #ffffff;
   font-weight: 650;
-  box-shadow: 0 0 0 1px rgb(94 234 212 / 22%) inset;
+  box-shadow: 0 0 0 1px rgb(var(--theme-accent-rgb) / 30%) inset;
 }
 .sidebar .nav-item.active svg {
-  color: #5eead4;
+  color: var(--theme-accent);
 }
 .sidebar .nav-item.active::before {
-  background: #2dd4bf;
+  background: var(--theme-accent);
   left: -12px;
   height: 18px;
   top: 9px;
-  box-shadow: 0 0 12px rgb(45 212 191 / 60%);
+  box-shadow: 0 0 12px rgb(var(--theme-accent-rgb) / 55%);
 }
 .sidebar .nav-shortcut,
 .sidebar .nav-end {
@@ -8761,7 +8776,8 @@ textarea:focus-visible {
   }
 
   .page-content {
-    padding: 14px 12px 92px !important;
+    /* Clear the fixed dock exactly: dock height + Android system-navigation inset + breathing room. */
+    padding: 14px 12px calc(var(--dock-height) + env(safe-area-inset-bottom, 0px) + 24px) !important;
   }
 
   .topbar {
@@ -9027,7 +9043,7 @@ textarea:focus-visible {
   transition: all 0.18s ease;
 }
 .inventory-tab.active {
-  background: var(--theme-grad) !important;
+  background: var(--theme-solid) !important;
   color: #ffffff !important;
   border-color: transparent !important;
   box-shadow: 0 4px 12px rgb(15 23 42 / 18%);
@@ -9050,7 +9066,7 @@ textarea:focus-visible {
 /* Colorful Metric Cards, Admin Insights, Role Tabs & Audit Filters Across All Modules */
 .role-tab.is-active,
 .audit-chip.is-active {
-  background: var(--theme-grad) !important;
+  background: var(--theme-solid) !important;
   color: #ffffff !important;
   border-color: transparent !important;
   box-shadow: 0 4px 12px rgb(15 23 42 / 18%);
@@ -9110,7 +9126,7 @@ textarea:focus-visible {
 
 /* Primary Buttons pick up route vibrancy while staying accessible WCAG AA */
 .app-shell:not(.mm-theme-dashboard) .page-heading .button-primary {
-  background: var(--theme-grad);
+  background: var(--theme-solid);
   border-color: transparent;
 }
 
@@ -9460,7 +9476,7 @@ textarea:focus-visible {
 .hardware-grid {
   display: grid;
   gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
   align-items: start;
 }
 .hardware-grid > .card + .card {
@@ -9571,10 +9587,11 @@ p.hardware-warning {
   display: flex;
   gap: 8px;
   align-items: center;
-  margin-top: 10px;
+  margin: 10px 21px 16px;
 }
 .inline-field-row input {
   flex: 1;
+  min-width: 0;
 }
 .fieldset-reset {
   border: 0;

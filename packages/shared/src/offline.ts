@@ -409,6 +409,8 @@ export type DriveQueueItem = {
   queuedAt: string;
   lastAttemptAt: string | null;
   uploadedAt: string | null;
+  /** Live byte progress while this item is uploading; null otherwise. */
+  progress: { sentBytes: number; totalBytes: number; percent: number } | null;
 };
 
 /** The result of a manual "Backup now" from the Drive card. */

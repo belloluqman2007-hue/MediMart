@@ -953,29 +953,98 @@ async function uploadFile(
   fileName: string,
   content: Buffer,
   description: string,
-): Promise<DriveFile> {
+  onProgress?: (sentBytes: number, totalBytes: number) => void,
+): Promise<DriveFile & { updated: boolean }> {
   const { uploadUrl } = driveEndpoints();
+  // A retry after a lost response must never stack a second copy next to the first:
+  // if this exact name already lives in the MediMart folder, its content is updated
+  // in place instead of creating a duplicate.
+  const existingId = await findFileByName(accessToken, folderId, fileName);
   const boundary = `medimart-${opaqueToken().slice(0, 32)}`;
-  const metadata = JSON.stringify({ name: fileName, parents: [folderId], description });
+  const metadata = existingId
+    ? JSON.stringify({ name: fileName, description })
+    : JSON.stringify({ name: fileName, parents: [folderId], description });
   const head = Buffer.from(
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/vnd.sqlite3\r\n\r\n`,
     'utf8',
   );
   const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
   const body = Buffer.concat([head, content, tail]);
+  // The body is streamed in chunks so the queue can report real byte progress
+  // while the upload is in flight (Drive's own API offers no progress callback).
+  const total = body.length;
+  let sent = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent >= total) {
+        controller.close();
+        return;
+      }
+      const chunk = body.subarray(sent, Math.min(sent + 256 * 1024, total));
+      sent += chunk.length;
+      onProgress?.(sent, total);
+      controller.enqueue(chunk);
+    },
+  });
+  const url = existingId
+    ? `${uploadUrl.replace(/\/$/, '')}/${encodeURIComponent(existingId)}?uploadType=multipart&fields=id,name,size&supportsAllDrives=true`
+    : `${uploadUrl}?uploadType=multipart&fields=id,name,size`;
   const response = await driveFetch(
-    `${uploadUrl}?uploadType=multipart&fields=id,name,size`,
+    url,
     {
-      method: 'POST',
+      method: existingId ? 'PATCH' : 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': `multipart/related; boundary=${boundary}`,
       },
-      body: new Uint8Array(body),
-    },
+      body: stream as unknown as BodyInit,
+      duplex: 'half',
+    } as RequestInit & { duplex?: 'half' },
     { code: 'DRIVE_UPLOAD_FAILED', message: 'Could not upload the backup to Google Drive.' },
   );
-  return (await response.json()) as DriveFile;
+  onProgress?.(total, total);
+  return { ...((await response.json()) as DriveFile), updated: Boolean(existingId) };
+}
+
+/** Exact-name lookup inside the MediMart folder; the name is re-checked client-side. */
+async function findFileByName(
+  accessToken: string,
+  folderId: string,
+  fileName: string,
+): Promise<string | null> {
+  const { filesUrl } = driveEndpoints();
+  const escaped = fileName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const query = `name='${escaped}' and '${folderId}' in parents and trashed=false`;
+  const url = `${filesUrl}?q=${encodeURIComponent(query)}&fields=${encodeURIComponent(
+    'files(id,name)',
+  )}&pageSize=10&supportsAllDrives=true`;
+  const response = await driveFetch(
+    url,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+    { code: 'DRIVE_LIST_FAILED', message: 'Could not read the MediMart folder in Google Drive.' },
+  );
+  const files = ((await response.json()) as { files?: DriveFile[] }).files ?? [];
+  return files.find((file) => file.name === fileName)?.id ?? null;
+}
+
+/**
+ * Live byte progress for in-flight uploads. Process-local on purpose: progress is
+ * transient state, never business data, so it is not persisted with the queue.
+ */
+const uploadProgress = new Map<string, { sentBytes: number; totalBytes: number }>();
+
+export function driveUploadProgress(
+  id: string,
+): { sentBytes: number; totalBytes: number; percent: number } | null {
+  const progress = uploadProgress.get(id);
+  if (!progress || progress.totalBytes <= 0) return null;
+  return {
+    ...progress,
+    percent: Math.max(
+      0,
+      Math.min(100, Math.round((progress.sentBytes / progress.totalBytes) * 100)),
+    ),
+  };
 }
 
 // --- Queue and upload ----------------------------------------------------------------------
@@ -996,6 +1065,8 @@ function queueRowToItem(row: Record<string, unknown>): DriveQueueItem {
     queuedAt: String(row.queued_at),
     lastAttemptAt: (row.last_attempt_at as string | null) ?? null,
     uploadedAt: (row.uploaded_at as string | null) ?? null,
+    // Live progress is attached by listDriveQueue while an item is uploading.
+    progress: null,
   };
 }
 
@@ -1010,7 +1081,13 @@ export async function listDriveQueue(ctx: DriveContext): Promise<{
   );
   const counts = await queueCounts(ctx.db);
   return {
-    items: rows.map(queueRowToItem),
+    items: rows.map((row) => {
+      const item = queueRowToItem(row);
+      return {
+        ...item,
+        progress: item.status === 'uploading' ? driveUploadProgress(item.id) : null,
+      };
+    }),
     pending: counts.pending,
     failed: counts.failed,
     uploaded: await totalUploaded(ctx.db),
@@ -1086,11 +1163,10 @@ export async function uploadQueueItem(
   try {
     const content = await readFile(filePath);
     /*
-     * The checksum recorded at creation is the identity of *that* write; the file is opened by the
-     * verification step in between, which legitimately touches SQLite's own header bookkeeping. What
-     * matters before upload is that the file is still a complete, self-consistent database, so it is
-     * verified again here and the checksum of the exact bytes being uploaded is what is recorded and
-     * sent. A corrupt file is refused rather than uploaded.
+     * Verification is strictly read-only, so the bytes on disk are still exactly the bytes the
+     * backup recorded — the checksum of what is read here equals the checksum in backup_records.
+     * Integrity is re-checked anyway before anything leaves this computer: a corrupt file is
+     * refused rather than uploaded, and the sha256 recorded and sent is of these exact bytes.
      */
     const verification = await verifyBackupFile(filePath);
     if (!verification.integrityOk)
@@ -1104,7 +1180,16 @@ export async function uploadQueueItem(
     // Include the actual sha256 of the uploaded bytes in the Drive description, so the owner can
     // verify a manual download with `sha256sum` even without MediMart.
     const description = `MediMart backup. sha256=${checksum} created=${startedAt}. Restore it from MediMart → Backup & Sync.`;
-    const uploaded = await uploadFile(token, folderId, item.backupFileName, content, description);
+    const uploaded = await uploadFile(
+      token,
+      folderId,
+      item.backupFileName,
+      content,
+      description,
+      (sentBytes, totalBytes) => {
+        uploadProgress.set(item.id, { sentBytes, totalBytes });
+      },
+    );
     await recordUploadSuccess(ctx, item, auth, {
       checksum,
       sizeBytes: info.size,
@@ -1124,6 +1209,8 @@ export async function uploadQueueItem(
     const code = error instanceof ApiError ? error.code : 'DRIVE_UPLOAD_FAILED';
     const message = error instanceof Error ? error.message : 'The upload to Google Drive failed.';
     return markQueueFailed(ctx, item, code, message, startedAt, auth);
+  } finally {
+    uploadProgress.delete(item.id);
   }
 }
 

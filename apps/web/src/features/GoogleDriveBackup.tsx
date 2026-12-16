@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -147,7 +147,7 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
     setIntervalHours(status.intervalHours);
   }
 
-  const load = () => setReloadNonce((value) => value + 1);
+  const load = useCallback(() => setReloadNonce((value) => value + 1), []);
 
   useEffect(() => {
     if (readDriveOutcome()) cleanDriveOutcomeUrl();
@@ -205,6 +205,29 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
   }, [awaitingDrive, api]);
 
   const connected = status?.status === 'connected';
+  /** The account itself needs re-authorizing; anything else is a transient failure. */
+  const authExpired = /AUTHORIZ|EXPIRED|REVOK|INVALID_GRANT/i.test(status?.lastErrorCode ?? '');
+  const uploadingCount = status?.queue.uploading ?? 0;
+  const waitingCount = (status?.queue.pending ?? 0) + (status?.queue.failed ?? 0);
+  const needsAttention = connected && Boolean(status?.lastErrorCode);
+
+  /*
+   * Live truth without the owner clicking Refresh: while a stream is in flight the queue
+   * refreshes every two seconds so the progress bar moves; while something waits or the
+   * account needs attention it refreshes slowly, so a scheduled retry or a completed
+   * reconnect clears itself.
+   */
+  useEffect(() => {
+    if (uploadingCount > 0) {
+      const timer = window.setInterval(() => load(), 2000);
+      return () => window.clearInterval(timer);
+    }
+    if (waitingCount > 0 || needsAttention) {
+      const timer = window.setInterval(() => load(), 15000);
+      return () => window.clearInterval(timer);
+    }
+    return undefined;
+  }, [uploadingCount, waitingCount, needsAttention, load]);
 
   async function run(key: string, work: () => Promise<void>) {
     setBusy(key);
@@ -368,6 +391,11 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
             >
               {connected ? 'Connected' : 'Not connected'}
             </span>
+            {status && status.queue.uploading > 0 && (
+              <span className="mm-pill-badge mm-pill-violet" aria-live="polite">
+                Uploading {status.queue.uploading}…
+              </span>
+            )}
             {status && status.queue.pending + status.queue.failed > 0 && (
               <span className="mm-pill-badge mm-pill-amber">
                 {status.queue.pending + status.queue.failed} waiting to upload
@@ -386,6 +414,34 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
         <div className="drive-notice" role="status">
           <CheckCircle2 size={15} />
           <span>{notice}</span>
+        </div>
+      )}
+      {connected && status?.lastErrorCode && (
+        <div className="drive-reconnect" role="alert">
+          <AlertTriangle size={16} />
+          <div className="drive-reconnect-copy">
+            <strong>
+              {authExpired
+                ? 'Google Drive needs to be reconnected.'
+                : 'The last Google Drive operation did not finish.'}
+            </strong>
+            <span>{status.lastErrorMessage ?? status.lastErrorCode}</span>
+            <span className="small">
+              Nothing was lost: every snapshot stays on this computer, and queued uploads resume as
+              soon as {authExpired ? 'the account is reconnected' : 'the connection returns'}.
+            </span>
+          </div>
+          {canManage && (
+            <Button
+              variant="secondary"
+              busy={busy === (authExpired ? 'connect' : 'retry')}
+              disabled={busy !== null}
+              onClick={() => (authExpired ? void connect() : void retry())}
+            >
+              {authExpired ? <RotateCcw size={14} /> : <RefreshCw size={14} />}
+              {authExpired ? 'Reconnect' : 'Retry now'}
+            </Button>
+          )}
         </div>
       )}
       {manualUrl && !connected && (
@@ -601,9 +657,30 @@ export function GoogleDriveBackup({ canManage }: { canManage: boolean }) {
                     <td className="numeric">{item.attempts}</td>
                     <td>{formatDateTime(item.queuedAt)}</td>
                     <td className="drive-detail">
-                      {item.status === 'uploaded'
-                        ? `In MediMart Backups · ${item.uploadedAt ? formatDateTime(item.uploadedAt) : ''}`
-                        : (item.lastErrorMessage ?? '—')}
+                      {item.status === 'uploading' && item.progress ? (
+                        <>
+                          <div
+                            className="drive-progress"
+                            role="progressbar"
+                            aria-label={`Uploading ${item.backupFileName}`}
+                            aria-valuenow={item.progress.percent}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                          >
+                            <span style={{ width: `${item.progress.percent}%` }} />
+                          </div>
+                          <small className="drive-progress-text">
+                            {bytes(item.progress.sentBytes)} of {bytes(item.progress.totalBytes)} ·{' '}
+                            {item.progress.percent}%
+                          </small>
+                        </>
+                      ) : item.status === 'uploading' ? (
+                        <small className="drive-progress-text">Starting upload…</small>
+                      ) : item.status === 'uploaded' ? (
+                        `In MediMart Backups · ${item.uploadedAt ? formatDateTime(item.uploadedAt) : ''}`
+                      ) : (
+                        (item.lastErrorMessage ?? '—')
+                      )}
                     </td>
                     <td>
                       {(item.status === 'failed' || item.status === 'pending') &&

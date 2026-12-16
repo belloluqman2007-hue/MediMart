@@ -55,6 +55,7 @@ const fake = {
   revokeCalls: 0,
   failNextUploads: 0,
   duplicateNameAttempts: 0,
+  updatedUploads: 0,
 };
 
 const sha256 = (content: Buffer) => createHash('sha256').update(content).digest('hex');
@@ -256,6 +257,27 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return json(res, 200, { id: created.id, name: created.name, size: String(content.length) });
   }
 
+  const uploadFileMatch = /^\/upload\/([^/]+)$/.exec(url.pathname);
+  if (uploadFileMatch && req.method === 'PATCH') {
+    if (!authorized()) return json(res, 401, { error: 'unauthorized' });
+    if (fake.failNextUploads > 0) {
+      fake.failNextUploads -= 1;
+      return json(res, 500, { error: 'backendError' });
+    }
+    const boundary = /boundary=(.+)$/.exec(String(req.headers['content-type'] ?? ''))?.[1];
+    if (!boundary) return json(res, 400, { error: 'missing boundary' });
+    const parsed = parseMultipart(body, boundary);
+    const { metadata, content } = parsed;
+    if (!metadata || !content) return json(res, 400, { error: 'bad multipart' });
+    const file = fake.files.find((entry) => entry.id === decodeURIComponent(uploadFileMatch[1]!));
+    if (!file) return json(res, 404, { error: 'notFound' });
+    // Update in place: the same file id keeps its slot, so no duplicate name ever appears.
+    file.content = content;
+    if (metadata.name) file.name = metadata.name;
+    fake.updatedUploads += 1;
+    return json(res, 200, { id: file.id, name: file.name, size: String(content.length) });
+  }
+
   return json(res, 404, { error: 'not_found', path: url.pathname });
 }
 
@@ -345,6 +367,7 @@ beforeEach(async () => {
   fake.revokeCalls = 0;
   fake.failNextUploads = 0;
   fake.duplicateNameAttempts = 0;
+  fake.updatedUploads = 0;
   databasePath = join(workDir, `central-${randomUUID()}.sqlite`);
   config.databasePath = databasePath;
   db = openNodeDatabase(databasePath);
@@ -606,6 +629,26 @@ describe('Google Drive backup', () => {
     const second = await agent().post('/api/backups/drive/backup');
     expect(second.body.backup.fileName).not.toBe(first.body.backup.fileName);
     expect(fake.files).toHaveLength(2);
+  });
+
+  it('updates the existing file in place when the same snapshot is uploaded again', async () => {
+    await connectWithPkce();
+    const first = await agent().post('/api/backups/drive/backup');
+    expect(first.body.uploaded).toBe(true);
+    expect(fake.files).toHaveLength(1);
+    // The same local snapshot re-sent (the classic retry after a lost response)
+    // must refresh the one Drive file, never stack a duplicate beside it.
+    const again = await agent()
+      .post('/api/backups/drive/upload')
+      .send({ fileName: first.body.backup.fileName });
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body.uploaded).toBe(true);
+    expect(fake.files).toHaveLength(1);
+    expect(fake.updatedUploads).toBe(1);
+    expect(fake.duplicateNameAttempts).toBe(0);
+    // The updated file carries the current bytes of that snapshot.
+    const local = readFileSync(join(backupDir, first.body.backup.fileName));
+    expect(fake.files[0]!.content.equals(local)).toBe(true);
   });
 
   it('restores from Drive only after checksum and integrity verification', async () => {
